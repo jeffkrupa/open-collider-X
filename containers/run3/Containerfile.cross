@@ -1,0 +1,27 @@
+# Run 3 job image for an architecture other than the build host's (e.g. linux/arm64 built on an x86_64 host), without
+# running anything of the target architecture: no binfmt emulation is needed. Same content as containers/run3/Containerfile
+# (same base, same packages, same files); containers/run3/build.sh uses this recipe for every platform that is not the
+# build host's.
+#
+#   target  the base image of the target architecture: only its files are used
+#   build   the base image of the build host's architecture: its dnf installs the target architecture's packages into
+#           a copy of the target root (cross-root.sh: dnf --installroot --forcearch, scriptlets skipped, alternatives redone)
+#   final   the finished root, as a one-layer image of the target architecture
+ARG BASE=docker.io/library/almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+FROM --platform=${TARGETPLATFORM} ${BASE} AS target
+FROM --platform=${BUILDPLATFORM} ${BASE} AS build
+ARG TARGETARCH
+COPY --from=target / /rootfs/
+COPY cross-root.sh /usr/local/bin/cross-root.sh
+RUN case "${TARGETARCH}" in amd64) a=x86_64;; arm64) a=aarch64;; *) a="${TARGETARCH}";; esac \
+ && bash /usr/local/bin/cross-root.sh /rootfs "${a}" apptainer tar gzip findutils hostname which python3 procps-ng \
+ && mkdir -p /rootfs/cvmfs /rootfs/scratch /rootfs/opt/multidet/bin && chmod 1777 /rootfs/scratch \
+ && rpm --root /rootfs -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /rootfs/opt/multidet/RPMS
+COPY repo.tar.gz IMAGE_INFO /rootfs/opt/multidet/
+COPY entrypoint.sh /rootfs/opt/multidet/bin/multidet-run3
+RUN chmod 0755 /rootfs/opt/multidet/bin/multidet-run3 && chmod 0644 /rootfs/opt/multidet/repo.tar.gz /rootfs/opt/multidet/IMAGE_INFO
+FROM scratch
+COPY --from=build /rootfs/ /
+ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /scratch
+ENTRYPOINT ["/opt/multidet/bin/multidet-run3"]
