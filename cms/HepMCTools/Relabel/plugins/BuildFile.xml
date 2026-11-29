@@ -1,0 +1,12 @@
+<use name="FWCore/Framework"/>
+<use name="FWCore/ParameterSet"/>
+<use name="FWCore/Utilities"/>
+<use name="DataFormats/Common"/>
+<use name="SimDataFormats/GeneratorProducts"/>
+<use name="DataFormats/NanoAOD"/>
+<use name="DataFormats/ParticleFlowReco"/>
+<use name="DataFormats/TrackReco"/>
+<use name="DataFormats/VertexReco"/>
+<use name="CommonTools/Utils"/>
+<use name="PhysicsTools/NanoAOD"/>
+<flags EDM_PLUGIN="1"/>

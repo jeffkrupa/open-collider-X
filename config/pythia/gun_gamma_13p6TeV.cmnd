@@ -1,0 +1,12 @@
+! Particle gun: one photon per event, flat in log pT and in eta, vertex at the origin (each experiment smears it).
+! "13p6TeV" is naming consistency only: the beam protons in the record carry it so the readers accept the event.
+! The Gun:* keys are read by gen/gen_hepmc.cc, not by Pythia (which only supplies masses and random numbers).
+Beams:eCM = 13600.
+Gun:pdg = 22
+Gun:ptMin = 1.            ! GeV; 1-256 GeV = 8 octaves for the 8 log-pT validation bins
+Gun:ptMax = 256.
+Gun:etaMax = 2.5          ! tracker acceptance of both experiments
+Gun:nPerEvent = 1
+Gun:randomCharge = on     ! particle or antiparticle with equal probability (no effect for the photon)
+Next:numberShowEvent = 0
+Print:quiet = on
