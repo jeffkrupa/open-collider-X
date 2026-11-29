@@ -1,0 +1,29 @@
+<site-local-config>
+  <!--
+    CMS site configuration for hosts with no Frontier squid of their own (cloud instances, e.g. AWS): conditions through
+    the Cloudflare openhtc.io CDN in front of the CERN FrontierProd servers. Selected with CMS_SITE=cdn
+    (config/site/cdn/site.env, cms/run_cms.sh), which points SITECONFIG_PATH at this directory's parent. Site knob only:
+    global tags, era, beamspot and all cmsDriver steps are unchanged; only the route to the conditions changes.
+
+    calib-data: CDN only, no fallback to the CERN servers (see site.env). Checked from NERSC on 2026-11-28:
+      http://cms-frontier.openhtc.io:8080/FrontierProd  -> Frontier answer, quality error="0"
+
+    data-access: CMSSW 14 builds a file locator from this entry and ../storage.json for every input source, also when
+    all inputs are file: paths, as they are in this chain (each step reads the previous step's local file). The entry
+    is therefore required but never used to resolve a name. No stage-out is configured.
+  -->
+  <site name="T3_XX_OpenHTC_CDN">
+    <data-access>
+      <catalog volume="CMS_Global_Redirector" protocol="XRootD"/>
+    </data-access>
+    <calib-data>
+      <frontier-connect>
+        <server url="http://cms-frontier.openhtc.io:8080/FrontierProd"/>
+      </frontier-connect>
+    </calib-data>
+    <source-config>
+      <cache-hint value="application-only"/>
+      <read-hint value="auto-detect"/>
+    </source-config>
+  </site>
+</site-local-config>
