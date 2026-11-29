@@ -10,8 +10,8 @@ two releases. Read-only. Run it with scripts/compare_seeds.sh (python3 with upro
           event) from the step logs when they were delivered (KEEP_LOGS=1). A step's wall time includes its start-up
           (reading the release and the conditions), which depends on the host's CVMFS cache; the loop time does not.
 
-For each file, every numeric branch that both files have is compared event by event (events are matched by position;
-the event numbers are checked first; struct members count as branches):
+For each file, every numeric branch that both files have is compared event by event (events are matched by event
+number, since a multi-threaded job writes them in the order they finish; struct members count as branches):
   identical    every event has exactly the same values
   same shape   the same number of entries in every event, some values differ
   shape diff   the number of entries differs in some event (e.g. one more jet)
@@ -62,12 +62,19 @@ def compare_tree(fa, fb, tree, evkeys):
     leaves = lambda t: {k for k in t.keys(recursive=True) if len(t[k].branches) == 0}   # e.g. AnalysisJetsAux.pt, not AnalysisJetsAux.
     ka, kb = leaves(ta), leaves(tb)
     out["only_a"], out["only_b"] = sorted(ka - kb), sorted(kb - ka)
+    # Events are matched by event number: a multi-threaded job writes them in the order they finish, which differs run to run.
+    oa = ob = None
     for k in evkeys:
         if k in ka and k in kb:
-            out["event_numbers_equal"] = bool(ak.all(ta[k].array() == tb[k].array())); break
+            ea, eb = ak.to_numpy(ta[k].array()), ak.to_numpy(tb[k].array())
+            out["same_order"] = bool(np.array_equal(ea, eb))
+            oa, ob = np.argsort(ea, kind="stable"), np.argsort(eb, kind="stable")
+            out["event_numbers_equal"] = bool(np.array_equal(ea[oa], eb[ob])) and len(np.unique(ea)) == len(ea)
+            break
+    if oa is None or not out["event_numbers_equal"]: out["error"] = "no event-number branch, or the two files hold different events"; return out
     ident = shape = ragged = skipped = 0; rows = []
     for k in sorted(ka & kb):
-        try: xa, xb = ta[k].array(), tb[k].array()
+        try: xa, xb = ta[k].array()[oa], tb[k].array()[ob]
         except Exception: skipped += 1; continue
         for f in (ak.fields(xa) or [None]):   # a branch of structs (e.g. element links: m_persKey, m_persIndex): one row per member
           name = k if f is None else f"{k}:{f.split('.')[-1]}"
@@ -145,7 +152,7 @@ for name, rel, tree, evk in (("ATLAS DAOD_PHYSLITE", "atlas/DAOD_PHYSLITE.out.po
     r = compare_tree(f"{A}/{rel}", f"{B}/{rel}", tree, evk); res[name] = r
     print(f"\n{name}")
     if "error" in r: print(f"  ERROR: {r['error']} ({la} {r.get('n_a')}, {lb} {r.get('n_b')} events)"); continue
-    print(f"  events {r['n_a']} / {r['n_b']}; event numbers equal: {r.get('event_numbers_equal')}; branches only in {la}: {len(r['only_a'])}, only in {lb}: {len(r['only_b'])}")
+    print(f"  events {r['n_a']} / {r['n_b']}, same event numbers: {r.get('event_numbers_equal')}, written in the same order: {r.get('same_order')}; branches only in {la}: {len(r['only_a'])}, only in {lb}: {len(r['only_b'])}")
     print(f"  branches compared {r['identical'] + r['same_shape'] + r['shape_diff']}: identical {r['identical']}, same shape {r['same_shape']}, shape diff {r['shape_diff']} (not numeric: {r['not_numeric']})")
     flagged = sorted((x for x in r["rows"] if max(abs(x["z_sum"]), abs(x["z_n"])) > Z_FLAG), key=lambda x: -max(abs(x["z_sum"]), abs(x["z_n"])))
     r["flagged"] = [x["branch"] for x in flagged]
