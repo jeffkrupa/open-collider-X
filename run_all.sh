@@ -41,7 +41,7 @@ if [[ " ${STEPS} " == *" gen "* ]] && [ -n "${GEN_INPUT_DIR:-}" ]; then
     [ -s "${g}/${f}.gz" ] || { echo "[run_all] GEN_INPUT_DIR: no ${g}/${f}.gz"; exit 1; }
     gzip -dc "${g}/${f}.gz" > "${OUT}/gen/${f}"
   done
-  cmp -s "${g}/pythia.cmnd" "${CARD}" || { echo "[run_all] GEN_INPUT_DIR: ${g}/pythia.cmnd is not ${CARD}"; exit 1; }
+  [ "$(sha256sum < "${g}/pythia.cmnd")" = "$(sha256sum < "${CARD}")" ] || { echo "[run_all] GEN_INPUT_DIR: ${g}/pythia.cmnd is not ${CARD}"; exit 1; }
   cp -f "${g}/pythia.cmnd" "${g}/events.json" "${OUT}/gen/"
   sha256sum "${OUT}/gen/events.hepmc3" "${OUT}/gen/events.hepmc2" > "${OUT}/gen/SHA256SUMS"
   [ "$(awk '{print $1}' "${g}/SHA256SUMS")" = "$(awk '{print $1}' "${OUT}/gen/SHA256SUMS")" ] || { echo "[run_all] GEN_INPUT_DIR: files do not match ${g}/SHA256SUMS"; exit 1; }
