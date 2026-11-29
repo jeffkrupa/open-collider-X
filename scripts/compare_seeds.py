@@ -6,7 +6,9 @@ two releases. Read-only. Run it with scripts/compare_seeds.sh (python3 with upro
   gen     SHA256SUMS of the generated HepMC files: identical or not
   ATLAS   atlas/DAOD_PHYSLITE.out.pool.root (CollectionTree)
   CMS     cms/step4_nano.root (Events)
-  steps   wall time and peak RSS of every step, from atlas.log and cms.log
+  steps   wall time and peak RSS of every step, from atlas.log and cms.log, and the event-loop time (first to last
+          event) from the step logs when they were delivered (KEEP_LOGS=1). A step's wall time includes its start-up
+          (reading the release and the conditions), which depends on the host's CVMFS cache; the loop time does not.
 
 For each file, every numeric branch that both files have is compared event by event (events are matched by position;
 the event numbers are checked first; struct members count as branches):
@@ -99,6 +101,35 @@ def steps(log):
     return res
 
 
+ATLAS_LOGS = {"1_gen": ["log.generate"], "2_sim": ["log.EVNTtoHITS"], "3_reco": ["log.HITtoRDO", "log.RAWtoALL"], "4_deriv": ["log.Derivation"]}
+MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+
+
+def loops(d):
+    """event-loop seconds per step: Athena 'start processing event' .. last 'done processing event' (HH:MM:SS at the line
+    start, summed over the step's logs), cmsRun first .. last 'Begin processing the Nth record'"""
+    res = {}
+    for step, logs in ATLAS_LOGS.items():
+        tot = 0.0
+        for lg in logs:
+            try: txt = open(f"{d}/atlas/{lg}", errors="replace").read()
+            except OSError: tot = None; break
+            a = re.search(r"^(\d\d):(\d\d):(\d\d) .*start processing event", txt, re.M)
+            b = re.findall(r"^(\d\d):(\d\d):(\d\d) .*done processing event", txt, re.M)
+            if not a or not b: tot = None; break
+            t0 = int(a.group(1)) * 3600 + int(a.group(2)) * 60 + int(a.group(3)); t1 = int(b[-1][0]) * 3600 + int(b[-1][1]) * 60 + int(b[-1][2])
+            tot += (t1 - t0) % 86400
+        if tot is not None: res[f"atlas {step}"] = tot
+    for step in ("1_gensim", "2_digiraw", "3_reco", "4_nano"):
+        try: txt = open(f"{d}/cms/log.{step}", errors="replace").read()
+        except OSError: continue
+        m = re.findall(r"Begin processing the \d+\w\w record\..* at (\d+)-(\w+)-(\d+) (\d+):(\d+):([\d.]+)", txt)
+        if len(m) < 2: continue
+        day = lambda x: (int(x[2]) * 372 + MONTHS.get(x[1], 0) * 31 + int(x[0])) * 86400 + int(x[3]) * 3600 + int(x[4]) * 60 + float(x[5])
+        res[f"cms {step}"] = day(m[-1]) - day(m[0])
+    return res
+
+
 def sums(d):
     try: return [l.split()[0] for l in open(f"{d}/gen/SHA256SUMS").read().splitlines() if l.strip()]
     except OSError: return None
@@ -125,11 +156,13 @@ for name, rel, tree, evk in (("ATLAS DAOD_PHYSLITE", "atlas/DAOD_PHYSLITE.out.po
     for x in flagged[:args.max_list]:
         print(f"    {x['branch']:60s} {x['kind']:10s} z_sum {x['z_sum']:+7.2f} z_n {x['z_n']:+7.2f}  mean sum {x['mean_sum_a']:.6g} / {x['mean_sum_b']:.6g}  mean n {x['mean_n_a']:.4g} / {x['mean_n_b']:.4g}")
     if r["only_a"] or r["only_b"]: print(f"    only in {la}: {r['only_a'][:8]}\n    only in {lb}: {r['only_b'][:8]}")
-print(f"\nsteps: wall time (min) and peak RSS (GB)\n  {'step':16s} {la + ' min':>10s} {lb + ' min':>10s} {la + ' GB':>9s} {lb + ' GB':>9s}")
-res["steps"] = {}
+la_, lb_ = la[:7], lb[:7]
+print(f"\nsteps: wall time and event-loop time (min), peak RSS (GB)\n  {'step':16s} {la_ + ' wall':>12s} {lb_ + ' wall':>12s} {la_ + ' loop':>12s} {lb_ + ' loop':>12s} {la_ + ' GB':>10s} {lb_ + ' GB':>10s}")
+res["steps"] = {}; nan = float("nan"); lpa, lpb = loops(A), loops(B)
 for exp in ("atlas", "cms"):
     ta, tb = steps(f"{A}/{exp}.log"), steps(f"{B}/{exp}.log")
     for k in sorted(set(ta) | set(tb)):
-        a, b = ta.get(k, (float("nan"),) * 2), tb.get(k, (float("nan"),) * 2); res["steps"][f"{exp} {k}"] = [a, b]
-        print(f"  {exp + ' ' + k:16s} {a[0] / 60:10.1f} {b[0] / 60:10.1f} {a[1]:9.2f} {b[1]:9.2f}")
+        a, b = ta.get(k, (nan, nan)), tb.get(k, (nan, nan)); key = f"{exp} {k}"; xa, xb = lpa.get(key, nan), lpb.get(key, nan)
+        res["steps"][key] = {"wall_s": [a[0], b[0]], "loop_s": [xa, xb], "rss_gb": [a[1], b[1]]}
+        print(f"  {key:16s} {a[0] / 60:12.1f} {b[0] / 60:12.1f} {xa / 60:12.1f} {xb / 60:12.1f} {a[1]:10.2f} {b[1]:10.2f}")
 if args.json: json.dump(res, open(args.json, "w"), indent=1, default=str)
