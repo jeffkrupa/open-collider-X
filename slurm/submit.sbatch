@@ -5,7 +5,7 @@
 #   sbatch --array=0-19 slurm/submit.sbatch                  # 20 jobs, seeds seed0..seed0+19
 #   PROCESS=zee_13p6TeV NEVENTS=200 SEED0=2000 KEEP=min HEPMC=0 sbatch --array=0-9 --cpus-per-task=1 slurm/submit.sbatch
 #
-# Requirements on the nodes: x86_64, CVMFS (sft, atlas, atlas-condb, cms, unpacked, oasis if no apptainer), outbound access to the
+# Requirements on the nodes: x86_64 or aarch64, CVMFS (sft, atlas, atlas-condb, cms, unpacked, oasis if no apptainer), outbound access to the
 # ATLAS and CMS Frontier conditions servers. Outputs are written to $FINAL_BASE on a filesystem the nodes can write.
 #SBATCH --job-name=multidet
 #SBATCH --cpus-per-task=1
