@@ -1,0 +1,27 @@
+# Run 3 job image: a thin launcher for the generator + ATLAS MC23e + CMS 2024 chain. Built by containers/run3/build.sh,
+# which puts the repository tarball of one commit (repo.tar.gz), the entry point and IMAGE_INFO into the build context.
+#
+# All physics software comes from CVMFS at run time: the host binds /cvmfs into the container, and the chain enters its
+# CVMFS OS images itself with apptainer (the ATLAS AlmaLinux 9 image for the generator and Athena, cmssw/el9 through the
+# cmssw-el9 wrapper for CMSSW), each in the build of the host's architecture. This image adds only bash tools, apptainer
+# and the repository, and exists for linux/amd64 and linux/arm64; nothing in the chain is emulated on either.
+#
+# AlmaLinux 8 on purpose. The scripts run the generator natively on an EL9 host and inside the CVMFS EL9 image
+# (ATLAS_CONTAINER) on any other host. A non-EL9 launcher keeps the second path, so the generator runs in the same CVMFS
+# image, with the same LCG view, on every site.
+#
+# BASE is the multi-arch index of almalinux:8 (amd64, arm64 v8, ...), pinned on 2026-11-28.
+ARG BASE=docker.io/library/almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342
+FROM ${BASE}
+# apptainer (EPEL, unprivileged: user namespaces), and the tools condor/job.sh and scripts/common.sh call outside the images
+RUN dnf -y install epel-release \
+ && dnf -y install apptainer tar gzip findutils hostname which python3 procps-ng \
+ && dnf clean all && rm -rf /var/cache/dnf \
+ && mkdir -p /cvmfs /scratch /opt/multidet/bin && chmod 1777 /scratch \
+ && rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /opt/multidet/RPMS
+COPY repo.tar.gz IMAGE_INFO /opt/multidet/
+COPY entrypoint.sh /opt/multidet/bin/multidet-run3
+RUN chmod 0755 /opt/multidet/bin/multidet-run3 && chmod 0644 /opt/multidet/repo.tar.gz /opt/multidet/IMAGE_INFO
+ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /scratch
+ENTRYPOINT ["/opt/multidet/bin/multidet-run3"]
