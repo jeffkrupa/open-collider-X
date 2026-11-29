@@ -31,7 +31,23 @@ mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 echo "[run_all] process=${PROC} seed=${SEED} nevents=${NEV} arch=$(uname -m) steps='${STEPS}'"
 echo "[run_all] output: ${OUT}"
 
-if [[ " ${STEPS} " == *" gen "* ]]; then
+if [[ " ${STEPS} " == *" gen "* ]] && [ -n "${GEN_INPUT_DIR:-}" ]; then
+  # GEN_INPUT_DIR (default empty): take this seed's generated events from an existing delivery, <dir>/seed<N>/gen/ with
+  # events.hepmc3.gz and events.hepmc2.gz (a job run with hepmc=1 and KEEP_HEPMC2=1), instead of running Pythia. Two hosts
+  # then simulate byte-identical events, e.g. aarch64 against x86_64, whose generator output can differ in rounding. The
+  # files must match that delivery's SHA256SUMS, its card must be this repository's, and it must hold NEV events.
+  g="${GEN_INPUT_DIR}/seed${SEED}/gen"; mkdirp "${OUT}/gen"
+  for f in events.hepmc3 events.hepmc2; do
+    [ -s "${g}/${f}.gz" ] || { echo "[run_all] GEN_INPUT_DIR: no ${g}/${f}.gz"; exit 1; }
+    gzip -dc "${g}/${f}.gz" > "${OUT}/gen/${f}"
+  done
+  cmp -s "${g}/pythia.cmnd" "${CARD}" || { echo "[run_all] GEN_INPUT_DIR: ${g}/pythia.cmnd is not ${CARD}"; exit 1; }
+  cp -f "${g}/pythia.cmnd" "${g}/events.json" "${OUT}/gen/"
+  sha256sum "${OUT}/gen/events.hepmc3" "${OUT}/gen/events.hepmc2" > "${OUT}/gen/SHA256SUMS"
+  [ "$(awk '{print $1}' "${g}/SHA256SUMS")" = "$(awk '{print $1}' "${OUT}/gen/SHA256SUMS")" ] || { echo "[run_all] GEN_INPUT_DIR: files do not match ${g}/SHA256SUMS"; exit 1; }
+  n="$(grep -c '^E ' "${OUT}/gen/events.hepmc3")"; [ "${n}" = "${NEV}" ] || { echo "[run_all] GEN_INPUT_DIR: ${n} events in ${g}, ${NEV} asked"; exit 1; }
+  echo "[gen] generator not run: ${NEV} events from ${g} (GEN_INPUT_DIR), checksums match" | tee "${OUT}/gen/gen.log"; cat "${OUT}/gen/SHA256SUMS"
+elif [[ " ${STEPS} " == *" gen "* ]]; then
   "${REPO}/gen/run_gen.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}/gen"
   # GEN_EXPECT_DIR (default empty): rerunning a chain of an existing production (<dir>/seed<N>/gen/): the regenerated events
   # must be byte-identical to that production's stored events.hepmc3.gz, and both files to its SHA256SUMS (the generator is
