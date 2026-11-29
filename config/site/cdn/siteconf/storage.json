@@ -1,0 +1,16 @@
+[
+  {
+    "site": "T3_XX_OpenHTC_CDN",
+    "volume": "CMS_Global_Redirector",
+    "protocols": [
+      {
+        "protocol": "XRootD",
+        "access": "global-ro",
+        "prefix": "root://cms-xrd-global.cern.ch/"
+      }
+    ],
+    "type": "DISK",
+    "rse": null,
+    "fts": []
+  }
+]

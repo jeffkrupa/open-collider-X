@@ -7,7 +7,7 @@
 #   HepMC --Gen_tf.py--> EVNT --Sim_tf.py (FullG4MT_QS)--> HITS --Reco_tf.py--> AOD --Derivation_tf.py--> DAOD_PHYSLITE
 #   The single DAOD_PHYSLITE also carries the constituent-level content (particle-flow objects before overlap removal,
 #   full truth, all tracks, topoclusters) added by atlas/python/MultiDetPHYSLITE.py (ATLAS_EXTRA_CONTENT).
-# Runs inside the ATLAS AlmaLinux9 apptainer image with CVMFS; conditions come from Frontier (no grid proxy needed).
+# Runs inside the ATLAS AlmaLinux9 apptainer image of the host's architecture with CVMFS; conditions come from Frontier (no grid proxy needed).
 # Every step writes log.<step> and a full transform report in <outdir>.
 set -eo pipefail
 HEPMC="${1:?input HepMC file}"; OUT="${2:?output dir}"; SEED="${3:?seed}"; NEV="${4:?nevents}"
@@ -28,6 +28,11 @@ ATLAS_GEN_JOBCONFIG="${ATLAS_GEN_JOBCONFIG:-999002}"         # atlas/jobconfig/<
 ATLAS_DERIV_FORMATS="${ATLAS_DERIV_FORMATS:-PHYSLITE}"         # add FTAG1 for the official flavour-tagging format (post-overlap-removal FlowElements)
 ATLAS_EXTRA_CONTENT="${ATLAS_EXTRA_CONTENT:-pflow jetinputs cssk jetlinks elelh truth tracks clusters}"   # constituent-level content added to DAOD_PHYSLITE (atlas/python/MultiDetPHYSLITE.py); "" = plain PHYSLITE
 ATLAS_PFLOW_DUMP="${ATLAS_PFLOW_DUMP:-0}"                        # 1: also write the flat pflow.root via atlas/dump_pflow.py (same content as the pflow+truth groups above)
+# Site knob (NOT physics): ATLAS_FRONTIER_SERVER (default empty) is a FRONTIER_SERVER string exported before asetup, for
+# hosts with no Frontier squid of their own (e.g. config/site/cdn: the openhtc.io CDN). asetup keeps a FRONTIER_SERVER that
+# is already set; the value in force is printed after asetup. Empty leaves the default of asetup for this host. The
+# conditions tag and geometry are unchanged, only the route to the conditions.
+ATLAS_FRONTIER_SERVER="${ATLAS_FRONTIER_SERVER:-}"
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
 # The inner script runs inside the container. It is written to the output dir so the exact
@@ -37,6 +42,7 @@ cat > "${OUT}/atlas_chain.sh" <<INNER
 set -eo pipefail
 cd "${OUT}"
 export ATLAS_LOCAL_ROOT_BASE=/cvmfs/atlas.cern.ch/repo/ATLASLocalRootBase
+if [ -n '${ATLAS_FRONTIER_SERVER}' ]; then export FRONTIER_SERVER='${ATLAS_FRONTIER_SERVER}'; fi   # site knob, kept by asetup
 set +e   # atlasLocalSetup/asetup do not survive errexit
 source \${ATLAS_LOCAL_ROOT_BASE}/user/atlasLocalSetup.sh -q
 asetup Athena,${ATHENA_RELEASE}
@@ -44,7 +50,8 @@ set -e
 command -v Sim_tf.py >/dev/null || { echo "[atlas] asetup Athena,${ATHENA_RELEASE} failed"; exit 1; }
 unset X509_USER_PROXY
 export ATHENA_CORE_NUMBER=${ATLAS_NTHREADS}
-echo "[atlas] Athena ${ATHENA_RELEASE} \$(cat \$AtlasVersion 2>/dev/null) on \$(hostname), \$(date)"
+echo "[atlas] Athena ${ATHENA_RELEASE} \$(cat \$AtlasVersion 2>/dev/null) platform \${CMTCONFIG:-\${BINARY_TAG:-?}} on \$(hostname) (\$(uname -m)), \$(date)"
+echo "[atlas] frontier \${FRONTIER_SERVER:-not set}"
 
 # Gen_tf.py locates the input as glob('*<name>.*ev*ts') in the CWD -> must be named *.events and live here.
 ln -sf "${HEPMC}" ./input.events
