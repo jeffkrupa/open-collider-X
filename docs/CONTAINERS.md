@@ -1,0 +1,236 @@
+# The Run 3 job image: x86_64 and ARM
+
+State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024, no pile-up)
+natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
+Section 5 is the test to do on the first ARM host.
+
+| File | What it is | State |
+|---|---|---|
+| `config/versions.env` | Releases and images, picked for the host's architecture | Paths checked on CVMFS for both; x86_64 run |
+| `containers/run3/Containerfile` | The image, built natively | Built and run (amd64) |
+| `containers/run3/Containerfile.cross`, `cross-root.sh` | The image for the other architecture, built without emulation | Built (arm64); not run on ARM |
+| `containers/run3/build.sh` | Builds the image(s) from one commit | Used |
+| `containers/run3/entrypoint.sh` | Entry point: preflight, then `condor/job.sh` | Run (amd64) |
+| `containers/run3/nersc.sbatch` | One seed with podman-hpc at NERSC | Used for the tests in Section 4 |
+| `config/site/cdn/` | Conditions through the openhtc.io CDN, for hosts without a squid | Used by the tests |
+| `scripts/compare_seeds.sh` | Compares two runs of the same seed | Used for Section 4 |
+| `containers/aws/host-setup.sh` | Host setup for one EC2 instance | Draft, never run |
+
+## 1. What runs, on each architecture
+
+Every release is an official build of its experiment, read from CVMFS. `config/versions.env` picks the builds of the
+host from `uname -m`; `asetup` and the `cmssw-el9` wrapper pick theirs the same way.
+
+| | x86_64 | aarch64 |
+|---|---|---|
+| Generator: LCG_110 (Pythia 8.317, HepMC3 3.3.1) | `x86_64-el9-gcc14-opt` | `aarch64-el9-gcc14-opt` |
+| OS image for the generator and Athena | `x86_64-almalinux9` | `aarch64-almalinux9` |
+| ATLAS: Athena 25.0.72 | `x86_64-el9-gcc15-opt` | `aarch64-el9-gcc15-opt` |
+| OS image for CMSSW (`cmssw-el9`) | `cmssw/el9:x86_64` | `cmssw/el9:aarch64` |
+| CMS: CMSSW 14_0_21 | `el9_amd64_gcc12` | `el9_aarch64_gcc12` |
+
+What the aarch64 builds lack, compared with x86_64 (checked on CVMFS, 2026-11-29); the chain uses none of it:
+
+- Athena 25.0.72: the Epos4 and Powheg-Herwig BB4L generator interfaces (3 libraries of 2,990).
+- CMSSW 14_0_21: the ROCm (AMD GPU) plugins, `BeamSpotDipServer`, and the `x86-64-v3` variant libraries.
+
+**CMSSW 14_0_21, not 14_0_25.** `multidetector-dataset` pins 14_0_25, which has no aarch64 build; 14_0_21 (and
+14_0_21_patch1) is the last 14_0_X that has one. It carries the same HLT menu (2024v14) and is one of the releases
+(14_0_18 to 14_0_21) of the official Run3Summer24 production. This repository uses 14_0_21 on both architectures, so
+that an x86_64 and an aarch64 run differ in the hardware only. Section 4 compares the two releases on x86_64.
+
+The Run 2 chains cannot be made native this way: none of their releases (Athena 21.0, 21.6, 22.0, 24.0.21; CMSSW
+10_6_17 to 26, 8_0_33_UL) has an aarch64 build.
+
+## 2. The image
+
+A thin launcher: AlmaLinux 8, apptainer 1.5.5 (EPEL), a few shell tools, and the repository tarball of one commit.
+All physics software comes from `/cvmfs`, which the host binds into the container; the chain enters the two OS images
+of Section 1 itself with the image's apptainer.
+
+    containers/run3/build.sh HEAD                                         # the build host's architecture
+    PLATFORMS=linux/amd64,linux/arm64 containers/run3/build.sh HEAD       # both, and a manifest list over them
+
+- **From a commit.** Everything in the image comes from `git archive <commit>`; the working tree is not read.
+  Tag: `multidet-run3:<commit, 7 digits>`, with `-amd64` / `-arm64` when both are built.
+- **The other architecture is cross-built** with `Containerfile.cross`: the build host's `dnf` installs the target
+  architecture's packages into a copy of the target's base image (`cross-root.sh`), so nothing of the target
+  architecture is executed and no emulation is needed. The method was checked on 2026-11-28 for the Run 2 image, which
+  has the same base and packages: built for amd64 both ways, every installed file is byte-identical; only package
+  databases, logs and the loader cache differ.
+- **Current images** (NERSC, podman-hpc): `multidet-run3:6f48b29-amd64`, `multidet-run3:6f48b29-arm64`, and the
+  manifest list `multidet-run3:6f48b29`.
+
+## 3. Running the image
+
+    <run> multidet-run3:<tag> <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]
+    <run> -e PROCESS=ttbar_13p6TeV -e SEED0=150000 -e FINAL_BASE=/out/ttbar_13p6TeV multidet-run3:<tag>     # array form
+
+`<run>` needs `/cvmfs` bound, a writable `/scratch`, and a container that allows unprivileged user namespaces
+(rootless podman does; docker needs a seccomp profile that allows them, or `--privileged`).
+
+Before the job starts, the entry point checks that the pins' paths for this host exist under `/cvmfs` and that
+apptainer can enter the EL9 image, and exits 2 with the reason if not.
+
+| Variable | Meaning |
+|---|---|
+| `MULTIDET_SITE` | `config/site/<name>/site.env`; `cdn` sends ATLAS and CMS conditions through the openhtc.io CDN |
+| `SCRATCH_BASE` | Where the job works (default `/scratch`) |
+| `MULTIDET_CPUS` | Cores to use (default: the container's CPU quota, else `nproc`); 8 or more runs ATLAS and CMS concurrently |
+| `JOB_STEPS` | Steps to run, e.g. `gen`; default generator, ATLAS and CMS |
+| `KEEP_LOGS=1` | Also deliver the step logs |
+| `KEEP_HEPMC2=1` | Also deliver the HepMC2 file that CMS reads |
+| `GEN_INPUT_DIR` | Take the generated events from an existing delivery instead of running Pythia (Section 5) |
+
+Site knobs, added for hosts without a Frontier squid; they change the route to the conditions, not the conditions:
+
+- `ATLAS_FRONTIER_SERVER`: exported as `FRONTIER_SERVER` before `asetup`. The chain prints the route in force.
+- `CMS_SITE`: exports `SITECONFIG_PATH=config/site/<name>/siteconf`. CMSSW 14 reads the site configuration from
+  `SITECONFIG_PATH`, and needs a `data-access` entry and a `storage.json` in it even when every input is a local file.
+
+## 4. Tests on x86_64 (NERSC Perlmutter, 2026-11-29)
+
+**Passed.** One seed (ttbar_13p6TeV, seed 150000, 200 events) was run twice through the amd64 image and compared with
+the same seed of the Oct06_val1 production (commit 161a960 of `multidetector-dataset`, CMSSW 14_0_25):
+
+| Run | CMSSW | Job | Result |
+|---|---|---|---|
+| test | 14_0_21 (this repository's pin) | 62225057 | exit 0, 1 h 30 |
+| control | 14_0_25 (the pin replaced in a copy of the tarball; nothing else differs) | 62225058 | exit 0, 1 h 30 |
+| October | 14_0_25 | Oct06_val1 | reference |
+
+Both jobs: image `multidet-run3:0446a3f-amd64`, podman-hpc, conditions through `MULTIDET_SITE=cdn`, 8 logical CPUs
+(4 cores of an AMD EPYC 7713), on the same node at the same time. Outputs and comparison files:
+`/pscratch/sd/j/jkrupa/multidet-run3/ctest_2026-11-29/` (`cmp_*.json`).
+
+**Generator.** The checksums of the generated events equal October's in both runs, and when the generator is run
+directly from this repository.
+
+**ATLAS: identical.** Events matched by event number, every numeric branch of `DAOD_PHYSLITE` compared:
+
+| Pair | Branches | Identical in all 200 events | Differing |
+|---|---:|---:|---|
+| test, control | 1,101 | 1,098 | 3 |
+| test, October | 1,092 | 1,089 | 3 |
+
+The three are the same in every pair: the file-internal `index_ref`, and the two members of the element link
+`METAssoc_AnalysisMETAux.jetLink` (in about 180 events). They differ between any two runs, also of the same code.
+October's file lacks the `CSSKGNeutralParticleFlowObjects` branches, which were added to the chain after it.
+
+**CMS: 14_0_21 and 14_0_25 agree as well as 14_0_25 agrees with itself.** A CMS run with several threads is not
+reproducible event by event, so the pairs are compared statistically (`scripts/compare_seeds.py`: for each branch, the
+paired difference of the per-event sums and counts, as z):
+
+| Pair | Identical branches | Differing | Events that differ, median per differing branch | Largest \|z\| | \|z\| > 5 |
+|---|---:|---:|---:|---:|---:|
+| control, October (14_0_25 twice) | 559 | 1,623 | 30 of 200 | 3.06 | 0 |
+| test, control (14_0_21, 14_0_25) | 516 | 1,666 | 29 of 200 | 2.95 | 0 |
+| test, October (14_0_21, 14_0_25) | 540 | 1,642 | 28 of 200 | 3.47 | 0 |
+
+The first row is the chain's run-to-run level; the other two are at the same level. With about 1,650 branches a
+largest |z| near 3.5 is what chance gives. The test has 200 events: it would not see a shift much smaller than the
+event-to-event spread divided by 14.
+
+**Resources** (test job; the control is the same within 1%): peak memory of the job 10.7 GiB, scratch at most
+1.1 GB and 2,500 files, delivered output 97 MB (keep=std, HepMC3, step logs).
+
+**Step times** (minutes). "Wall" is the whole step; "loop" is first to last event. October's cores per job are not
+recorded here, so its columns are for orientation; the test column is the x86_64 number to hold an ARM run against.
+
+| Step | Test wall | Test loop | October wall | October loop |
+|---|---:|---:|---:|---:|
+| ATLAS gen | 6.8 | 0.2 | 1.3 | 0.2 |
+| ATLAS sim | 64.6 | 60.1 | 103.0 | 101.2 |
+| ATLAS reco | 13.0 | 7.6 | 9.7 | 7.0 |
+| ATLAS deriv | 4.6 | 1.4 | 6.1 | 2.4 |
+| CMS sim | 28.7 | 14.7 | 18.0 | 17.0 |
+| CMS digi, HLT | 6.8 | 3.8 | 3.9 | 3.3 |
+| CMS reco, MiniAOD | 4.1 | 2.0 | 2.4 | 1.5 |
+| CMS NanoAOD | 1.8 | 0.3 | 1.0 | 0.4 |
+
+**Start-up.** Every step spent 3 to 14 minutes before its first event, more than in October. The two jobs, which share
+nothing but the node, began their first CMS event in the same millisecond: both were waiting for the same files to
+arrive in the node's CVMFS cache, which was cold for these releases (the node otherwise runs Run 2 jobs). A new host
+will show the same on its first jobs; the loop times do not include it.
+
+**Conditions routes in force.**
+
+- ATLAS: `(serverurl=http://atlascern-frontier.openhtc.io:8080/atlr)(proxyurl=http://v4f.hl-lhc.net:6082)`. The
+  server is the CDN, as configured. The proxy is added by the ATLAS setup itself (`addBackupFrontier.sh` of
+  ATLASLocalRootBase): its public cache for sites without a squid. So the ATLAS route is that cache in front of the
+  CDN, not the CDN alone.
+- CMS: the site configuration `config/site/cdn` (`cms.log` prints `SITECONFIG_PATH`), whose only Frontier server is
+  `http://cms-frontier.openhtc.io:8080/FrontierProd`.
+
+**Image used and image to hand over.** The test ran `0446a3f`. The current images are `6f48b29`: since `0446a3f`,
+`run_all.sh` gained the optional `GEN_INPUT_DIR` branch and the repository gained `scripts/compare_seeds.*`, the
+README and `containers/aws/host-setup.sh`; the ATLAS and CMS scripts and the pins are unchanged. `6f48b29-amd64` was
+checked with the commands of steps 3 and 4 of Section 5 (generator only): exit 0, October's checksums both ways.
+
+## 5. ARM acceptance test (not yet run)
+
+Nothing has run on ARM hardware. What has been checked without it: every path of the aarch64 pins exists on CVMFS,
+the arm64 image holds aarch64 packages only, and the main binaries of the identically built Run 2 arm64 image ran
+under an ARM emulator on a NERSC login node (2026-11-28). The chain itself needs a real ARM host.
+
+**Host.** One ARM machine with Enterprise Linux 9, 8 cores, 32 GB of memory, 100 GB of disk and outbound HTTP.
+On AWS: a Graviton instance such as `m7g.2xlarge` with an AlmaLinux 9 aarch64 AMI. A Graviton vCPU is a physical
+core, where an x86 vCPU is one of a core's two threads; keep that in mind when comparing prices.
+
+**Files to copy to the host**, all under `/pscratch/sd/j/jkrupa/multidet-run3/handover/` (scratch is purged after
+some weeks; everything there can be remade from this repository):
+
+| File | Use |
+|---|---|
+| `multidet-run3_6f48b29_arm64.tar` | The arm64 image (`podman load`) |
+| `host-setup.sh` | Copy of `containers/aws/host-setup.sh` |
+| `x86/ttbar_13p6TeV/seed150000/` | The x86_64 seed of Section 4, with its generated events, for step 4 |
+
+**Steps.** `host-setup.sh` is a draft: read its header, and expect to adjust it on the first run.
+
+    # 1. host: scratch, CernVM-FS, podman (as root)
+    sudo bash host-setup.sh
+    # 2. image
+    podman load -i multidet-run3_6f48b29_arm64.tar
+    R="podman run --rm --security-opt label=disable -v /cvmfs:/cvmfs:ro -v /scratch/t/scratch:/scratch -v /scratch/t/out:/out"
+    I=localhost/multidet-run3:6f48b29-arm64
+    mkdir -p /scratch/t/scratch /scratch/t/out
+    # 3. generator only, a minute: does the ARM build of Pythia give the x86_64 events?
+    $R -e JOB_STEPS=gen -e MULTIDET_SITE=cdn -e KEEP_LOGS=1 $I ttbar_13p6TeV 150000 200 /out/gen/ttbar_13p6TeV/seed150000 min 1
+    # 4. full seed on the x86_64 run's generated events (identical input to both architectures)
+    $R -v $PWD/x86:/x86:ro -e GEN_INPUT_DIR=/x86/ttbar_13p6TeV -e MULTIDET_SITE=cdn -e MULTIDET_CPUS=8 -e KEEP_LOGS=1 \
+       $I ttbar_13p6TeV 150000 200 /out/same_events/ttbar_13p6TeV/seed150000 std 0
+    # 5. full seed with the ARM host's own generator (how a production would run)
+    $R -e MULTIDET_SITE=cdn -e MULTIDET_CPUS=8 -e KEEP_LOGS=1 -e KEEP_HEPMC2=1 \
+       $I ttbar_13p6TeV 150000 200 /out/own_gen/ttbar_13p6TeV/seed150000 std 1
+    # 6. copy /scratch/t/out back to NERSC and compare with the x86_64 seed
+    scripts/compare_seeds.sh <x86 seed dir> <arm seed dir> --label-a x86 --label-b arm --json arm_vs_x86.json
+
+**What to look for.**
+
+1. The first line of each run names the aarch64 pins:
+   `host aarch64: pins aarch64: LCG_110/aarch64-el9-gcc14-opt, Athena 25.0.72, CMSSW_14_0_21/el9_aarch64_gcc12`.
+   If the preflight stops instead, its message says what is missing (a CVMFS repository, or user namespaces).
+2. Step 3: the two checksums, against the x86_64 ones (`30abdcd2...`, `524e0c8c...` for this seed and 200 events).
+   Equal: the generator is architecture-independent and step 4 adds nothing over step 5. Different: expected to be
+   possible, because compilers contract floating-point operations differently on ARM; step 4 then gives the
+   like-for-like comparison of the detector chains, and step 5 can only be compared statistically.
+3. Steps 4 and 5: exit code 0; `atlas.log` names platform `aarch64-el9-gcc15-opt`, `cms.log` names
+   `CMSSW_14_0_21 (el9_aarch64_gcc12)`; 200 events in `DAOD_PHYSLITE` and in `step4_nano.root`.
+4. Step 6 on the step 4 output: `compare_seeds` against the x86_64 seed. Simulation on another architecture is not
+   expected to be identical event by event. The measure is the list of flagged branches (paired |z| > 5): compare it
+   with the same list for x86_64 against x86_64 in Section 4, which is the chain's own run-to-run level.
+5. The step times, against the x86_64 column of Section 4: with the instance price they give the cost per event.
+
+**Not covered by this test:** other cards (particle guns, minimum bias), more than one job per host, AWS Batch, and
+output storage. A CVMFS-free image (the releases copied into the image with `cvmfs_shrinkwrap`) is not built.
+
+## 6. Open items
+
+1. The ARM acceptance test of Section 5, when an ARM host exists.
+2. `containers/aws/host-setup.sh` has never run; neither has rootless podman with a CernVM-FS bind on EC2.
+3. Whether a production needs the CVMFS-free image depends on the target platform.
+4. The CMS chain seeds `g4SimHits` and `VtxSmeared` per seed (both in step 1) but not the digitisation streams of
+   step 2, which keep the CMSSW defaults in every seed. This is as in `multidetector-dataset` at the imported commit
+   and is not changed here; whether to seed them (as commit 39d3067 did for the Run 2 chain) is a physics decision.
+5. This repository has no remote; nothing is pushed.
