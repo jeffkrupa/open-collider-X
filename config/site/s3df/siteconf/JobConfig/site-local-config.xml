@@ -1,0 +1,38 @@
+<site-local-config>
+  <!--
+    Minimal CMS site-local-config for SLAC S3DF. S3DF has no entry under
+    /cvmfs/cms.cern.ch/SITECONF, so CMSSW has no Frontier connection config on the
+    worker nodes (checked 2026-10-24 on a roma node: SITECONF/local resolves to
+    SITECONF/ itself and has no JobConfig/site-local-config.xml).
+
+    This file provides ONLY the conditions-read (Frontier) connection, using open
+    infrastructure: the SLAC WLCG squid as the caching proxy, with the public CMS
+    FrontierProd launchpad servers at CERN as automatic failover. No stage-out,
+    no data-access, no local storage is configured — the chain reads conditions
+    from Frontier and nothing else from the grid.
+
+    Selected at runtime via the CMS_SITE=s3df knob (see cms/run_cms_ul16.sh and
+    cms/run_cms.sh); it is a site/environment fix, not a physics change. Global
+    tags, era, beamspot and all cmsDriver steps are unchanged.
+
+    Both paths were verified reachable from a roma node (2026-10-24):
+      direct  http://cmsfrontier.cern.ch:8000/FrontierProd  -> HTTP 200
+      squid   http://sdfproxy.slac.stanford.edu:3128         -> HTTP 200
+  -->
+  <site name="T3_US_SLAC_S3DF">
+    <calib-data>
+      <frontier-connect>
+        <load balance="proxies"/>
+        <proxy url="http://sdfproxy.slac.stanford.edu:3128"/>
+        <server url="http://cmsfrontier.cern.ch:8000/FrontierProd"/>
+        <server url="http://cmsfrontier1.cern.ch:8000/FrontierProd"/>
+        <server url="http://cmsfrontier2.cern.ch:8000/FrontierProd"/>
+        <server url="http://cmsfrontier3.cern.ch:8000/FrontierProd"/>
+      </frontier-connect>
+    </calib-data>
+    <source-config>
+      <cache-hint value="application-only"/>
+      <read-hint value="auto-detect"/>
+    </source-config>
+  </site>
+</site-local-config>

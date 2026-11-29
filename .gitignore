@@ -1,0 +1,12 @@
+output/
+gen/build/
+cms/build/
+*.log
+.asetup.save
+__pycache__/
+repo.tar.gz
+PROVENANCE
+probe_*.txt
+multidet_*.out
+delphes/build_stock_v1/
+delphes/__pycache__/
