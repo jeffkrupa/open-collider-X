@@ -89,9 +89,13 @@ write_paths() {   # dblookup.xml and setup.sh for ${FINAL}; nothing else in the 
 for _f in ${FINAL}/atlas/dblookup.xml ${FINAL}/atlas/geomDB/geomDB_sqlite $(for s in ${SCHEMAS}; do printf '%s ' "${FINAL}/atlas/cool/COOLOFL_${s}.db"; done); do
   [ -s "\${_f}" ] || { echo "[conditions] missing \${_f}" >&2; unset _f; return 1 2>/dev/null || exit 1; }
 done; unset _f
-unset FRONTIER_SERVER                                  # no Frontier: PyJobTransforms.UseFrontier then keeps the default access
+# FRONTIER_SERVER names a closed local port and is never contacted: dblookup.xml lists SQLite replicas only. It is set, not
+# unset, because the release configures itself by it (IOVDbSvc CacheAlign=3 only when it is set): with it the job options
+# and the per-folder read counters are those of a run with network; unset, 23 folders are read in other windows (same
+# conditions, same output). Measured 2026-12-10, 2 events, network down: 0 connects to it, outputs identical to online.
+export FRONTIER_SERVER='(serverurl=http://127.0.0.1:9/offline)'
 export CORAL_DBLOOKUP_PATH="${FINAL}/atlas"             # dblookup.xml with SQLite replicas only
-echo "[conditions] ATLAS offline conditions: CORAL_DBLOOKUP_PATH=\${CORAL_DBLOOKUP_PATH}, FRONTIER_SERVER unset"
+echo "[conditions] ATLAS offline conditions: CORAL_DBLOOKUP_PATH=\${CORAL_DBLOOKUP_PATH}, FRONTIER_SERVER=\${FRONTIER_SERVER} (closed local port, not contacted)"
 EOF
   echo "[conditions] wrote ${PREFIX}/atlas/dblookup.xml and setup.sh for prefix ${FINAL}"
 }
