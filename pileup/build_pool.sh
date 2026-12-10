@@ -45,7 +45,7 @@ export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
 export CMS_STOP_AFTER=sim CMS_FIRST_LUMI="${SEED}" CMS_FIRST_EVENT="${FIRST}"
 STEPS="${STEPS}" "${REPO}/run_all.sh" "${CARD}" "${SEED}" "${NEV}" "${OUT}"
 
-# Read the identities back (python3 with uproot from the pinned LCG view: natively on an EL9 host, else in the EL9 image, as
+# Read the identities back (python3 with ROOT from the pinned LCG view: natively on an EL9 host, else in the EL9 image, as
 # scripts/qa.sh does) and compare with what was asked for.
 ARGS=(--seed "${SEED}" --nevents "${NEV}" --first-event "${FIRST}" --json "${OUT}/pool_ids.json" --list "${OUT}/pool_ids.txt")
 [[ " ${DETS} " == *" atlas "* ]] && ARGS+=(--atlas "${OUT}/atlas/HITS.pool.root")
