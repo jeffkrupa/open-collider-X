@@ -609,6 +609,7 @@ def main():
             else: stats["failed_call_path_absent"] += 1
             continue
         if ev not in ("ok",): stats["kept_from_failed_call_" + ev] += 1
+        per[ti]["new_paths"] += 1                      # first seen in this input and existing
         chain = [(q, k) for q, k in chain if q.startswith("/cvmfs/")]
         if not chain: continue
         chains.append((o, "generator" if gen_re.search(o) else None, chain, ti))
@@ -751,7 +752,6 @@ def main():
         elif k == "l": L["links"] += 1; T["links"] += 1
         elif k == "d": L["dirs"] += 1; T["dirs"] += 1
         else: L["files"] += 1; T["files"] += 1
-    for p, ti, ev in origins: per[ti]["new_paths"] += 1
     for d in wholes: per[dsrc.get(d, 0)]["whole"] += 1
     for d in sibs: per[dsrc.get(d, 0)]["siblings"] += 1
     wsum = {n: dict(n=0, bytes=0, unknown=0, files=0, bound=0) for n in layers}
@@ -848,7 +848,7 @@ def main():
     with gzip.open(od("enoent.txt.gz"), "wt", errors="surrogateescape") as f:
         for p in sorted(enoent): f.write(p + "\n")
     with open(od("per_trace.txt"), "w") as f:
-        f.write("# input\tsuccessful /cvmfs paths in it\tpaths first seen in it (any evidence)\tnew files\tnew symlinks\tnew dirs\tnew bytes\tnew whole dirs\tnew sibling dirs\n")
+        f.write("# input\tsuccessful /cvmfs paths in it\texisting paths first seen in it\tnew files\tnew symlinks\tnew dirs\tnew bytes\tnew whole dirs\tnew sibling dirs\n")
         for ti, t in enumerate(a.traces):
             c = per[ti]
             f.write(f"{t}\t{c['ok_paths']}\t{c['new_paths']}\t{c['files']}\t{c['links']}\t{c['dirs']}\t{c['bytes']}\t{c['whole']}\t{c['siblings']}\n")

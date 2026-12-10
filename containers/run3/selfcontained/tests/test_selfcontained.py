@@ -274,7 +274,8 @@ class EndToEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as T:
             t1 = self.trace1(T)
             t2 = f"{T}/t2.out"
-            wr(t2, f'2 openat(AT_FDCWD, "/cvmfs/cms.cern.ch/later", O_RDONLY) = 3\n2 openat(AT_FDCWD, "{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so", O_RDONLY) = 3\n')
+            wr(t2, f'2 openat(AT_FDCWD, "/cvmfs/cms.cern.ch/later", O_RDONLY) = 3\n2 openat(AT_FDCWD, "{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so", O_RDONLY) = 3\n'
+                   '2 openat(AT_FDCWD, "/cvmfs/cms.cern.ch/x.pyc.140001", O_WRONLY|O_CREAT|O_EXCL, 0644) = -1 EROFS (Read-only file system)\n')
             r, out = self.run_mklist(T, [t1, t2], "-x", f"{S}/releases/cuda")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             L = self.lists(out)
@@ -300,7 +301,8 @@ class EndToEnd(unittest.TestCase):
             # sibling rule, layers, what each input added
             self.assertEqual(self.col(out, "dirs_siblings.txt"), ["/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x"])
             per = [l.split("\t") for l in rd(f"{out}/per_trace.txt").splitlines() if not l.startswith("#")]
-            self.assertEqual([p[2:6] for p in per][1], ["1", "1", "0", "0"])     # second input: one new path, one new file
+            # second input: one new existing path, one new file (its failed write to a path that does not exist is not counted)
+            self.assertEqual([p[2:6] for p in per][1], ["1", "1", "0", "0"])
             self.assertEqual(per[1][6], "11")
             self.assertIn("NOT resolved: 0 to the working directory, 0 to a descriptor", r.stdout)
 
