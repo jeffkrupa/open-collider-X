@@ -15,14 +15,21 @@
 #                     bytes (HepMC3 renumbers vertices on reading; tested 2026-11-28); regenerating the seed does.
 #                     Off by default: the full generator record is already inside the ATLAS file, and the generator is
 #                     deterministic (same card + seed + version -> identical file), so it can be regenerated in seconds.
-# keep=aod          : min + the AOD tier of both experiments, ATLAS AOD.pool.root and CMS step4_reco.root (AODSIM), and
-#                     nothing else (derivations can be redone from them) (Run 2 ttbar: + ~0.35 + ~0.47 MB/event)
-# keep=std          : + ATLAS AOD and EVNT, CMS MiniAOD (lets you re-derive / re-dump later) (~0.9 MB/event)
-# keep=all          : + ATLAS HITS, CMS GEN-SIM / RAW / AODSIM                                (~4.5 MB/event)
+# keep=aod          : min + the AOD tier of both experiments: ATLAS atlas/AOD.pool.root and the CMS AODSIM cms/step3_reco.root
+#                     (this keep level sets CMS_WRITE_AODSIM=1, so step3_reco.root is the AODSIM, never the MiniAOD), and
+#                     nothing else (derivations can be redone from them); a missing AOD file fails the job (exit 1)
+# keep=std          : + ATLAS AOD and EVNT, CMS cms/step3_reco*.root: the MiniAOD (named step3_reco.root, as CMS_WRITE_AODSIM=0
+#                     by default; with CMS_WRITE_AODSIM=1 set by the caller: the AODSIM step3_reco.root and the MiniAOD
+#                     step3_reco_inMINIAODSIM.root)   (lets you re-derive / re-dump later) (~0.9 MB/event)
+# keep=all          : + ATLAS HITS, CMS step1_gensim.root (GEN-SIM) and step2_digiraw.root (GEN-SIM-RAW)  (~4.5 MB/event)
+# (The Run 2 chains of multidetector-dataset used other names, step4_reco.root, step6_nano.root, pfo_weight.root; this
+# repository's Run 3 chain never writes them, the copies below of those names are harmless leftovers.)
 #
-# Run 2 cards (13 TeV) run the MC20a / 2016 UL chains with pile-up (run_all.sh): DAOD_PHYSLITE + pfo_weight.root and
-# step6_nano.root (min); + AOD, AODSIM (aod); + AOD, EVNT, AODSIM, MiniAOD (std); + HITS and the CMS GEN, SIM, DIGI and
-# HLT files (all).
+# QA (every run, every keep level): scripts/qa.sh runs after the chain and before collecting; its products are always delivered:
+# <final dir>/timing.json (per-step wall/CPU/memory, machine) and <final dir>/qa/ (plots, checks.json); see scripts/qa.py.
+# Exit code: 0 all fine; run_all's rc (1) if the chain failed; 50 if the chain was fine but a QA check failed (outputs, qa/ and
+# timing.json are delivered all the same, for diagnosis); +100 if the delivery failed (150: QA failed and delivery failed);
+# 2: bad keep argument, and from containers/run3/entrypoint.sh preflight.
 #
 # Self-contained: the repository arrives as repo.tar.gz (transfer_input_files) and is unpacked and built on the node, so
 # nothing on the worker depends on /eos or /afs being mounted. The final directory is a mounted path (shared filesystem,
@@ -32,6 +39,7 @@ set -o pipefail
 PROC="${1:?process}"; SEED="${2:?seed}"; NEV="${3:?nevents}"; FINAL="${4:?final output dir}"; KEEP="${5:-min}"; HEPMC="${6:-0}"
 case "${KEEP}" in 0) KEEP=std;; 1) KEEP=all;; min|aod|std|all) ;; *) echo "[job] keep must be min|aod|std|all"; exit 2;; esac
 # scheduler-provided scratch dir and core count: HTCondor, Slurm, or plain shell (TMPDIR, nproc)
+T0=$(date +%s)
 SCRATCH="${_CONDOR_SCRATCH_DIR:-${SLURM_TMPDIR:-${TMPDIR:-/tmp}}}"; mkdir -p "${SCRATCH}"; cd "${SCRATCH}"
 CPUS="${_CONDOR_JOB_CPUS:-${SLURM_CPUS_PER_TASK:-$(nproc)}}"
 echo "[job] host=$(hostname) cpus=${CPUS} scratch=${SCRATCH} start=$(date)"; klist 2>&1 | head -2
@@ -42,17 +50,18 @@ if [ -f repo.tar.gz ]; then rm -rf repo && mkdir -p repo && tar xzf repo.tar.gz 
 elif [ -n "${REPO}" ] && [ -f "${REPO}/run_all.sh" ]; then echo "[job] repo from ${REPO}"
 else echo "[job] no repo.tar.gz and no usable REPO"; exit 1; fi
 export TMPDIR="${SCRATCH}" CMS_WORK_AREA="${SCRATCH}/cmswork"
+[ "${KEEP}" = aod ] && export CMS_WRITE_AODSIM=1   # the CMS AODSIM is only written on request (cms/run_cms.sh); keep=aod needs it
 source "${REPO}/scripts/common.sh"
 OUT="${SCRATCH}/${PROC}_seed${SEED}_n${NEV}"
 
 # --- run: with < 8 cores ATLAS then CMS sequentially using all cores, else concurrently with 4+4 threads.
 # JOB_STEPS overrides the step selection for alternate productions (e.g. "gen delphes" for the Delphes fast-sim
 # baseline, which regenerates the HepMC and overlays pile-up from the full-sim twin); default keeps gen+atlas+cms.
-rc=0
-if [ -n "${JOB_STEPS:-}" ]; then
+rc=0; MODE=concurrent
+if [ -n "${JOB_STEPS:-}" ]; then MODE="JOB_STEPS=${JOB_STEPS}"
   export ATLAS_NTHREADS="${CPUS}" CMS_NTHREADS="${CPUS}"
   STEPS="${JOB_STEPS}" "${REPO}/run_all.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}" || rc=$?
-elif [ "${CPUS}" -lt 8 ]; then
+elif [ "${CPUS}" -lt 8 ]; then MODE=sequential
   export ATLAS_NTHREADS="${CPUS}" CMS_NTHREADS="${CPUS}"
   STEPS="gen atlas" "${REPO}/run_all.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}" || rc=$?
   STEPS="cms"       "${REPO}/run_all.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}" || rc=$?
@@ -61,11 +70,16 @@ else
 fi
 echo "[job] run_all rc=${rc} at $(date); collecting results"
 
+# --- QA and timing of the run (scripts/qa.sh): a failure is reported at the end (exit 50) and does not stop the delivery
+QA_RC=0
+"${REPO}/scripts/qa.sh" "${OUT}" --requested "${NEV}" --rc "${rc}" --concurrency "${MODE}" --cpus-used "${CPUS}" --job-wall "$(( $(date +%s) - T0 ))" || QA_RC=$?
+echo "[job] qa rc=${QA_RC}"
+
 # --- collect what to keep (step logs only for a failed job or KEEP_LOGS=1, see the header)
 LOGS=0; { [ "${rc}" != 0 ] || [ "${KEEP_LOGS:-0}" = 1 ]; } && LOGS=1
 KEEPDIR="${SCRATCH}/keep/$(basename "${FINAL}")"; mkdir -p "${KEEPDIR}/gen" "${KEEPDIR}/atlas" "${KEEPDIR}/cms"
 cp -f "${OUT}"/gen/events.json "${OUT}"/gen/pythia.cmnd "${OUT}"/gen/SHA256SUMS "${KEEPDIR}/gen/" 2>/dev/null
-[ "${LOGS}" = 1 ] && cp -f "${OUT}"/gen/gen.log "${KEEPDIR}/gen/" 2>/dev/null
+[ "${LOGS}" = 1 ] && cp -f "${OUT}"/gen/gen.log "${OUT}"/gen/gen.time "${KEEPDIR}/gen/" 2>/dev/null
 [ "${HEPMC}" = 1 ] && gzip -c "${OUT}/gen/events.hepmc3" > "${KEEPDIR}/gen/events.hepmc3.gz"
 if [ "${KEEP_HEPMC2:-0}" = 1 ]; then
   gzip -c "${OUT}/gen/events.hepmc2" > "${KEEPDIR}/gen/events.hepmc2.gz"
@@ -77,7 +91,10 @@ for exp in atlas cms; do
   cp -f "${OUT}/${exp}"/DAOD_*.pool.root "${OUT}/${exp}"/pflow.root "${OUT}/${exp}"/pfo_weight.root "${OUT}/${exp}"/step4_nano.root "${OUT}/${exp}"/step6_nano.root \
         "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
   [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${KEEPDIR}/${exp}/" 2>/dev/null
-  [ "${KEEP}" = aod ] && cp -f "${OUT}/${exp}"/AOD.pool.root "${OUT}/${exp}"/step4_reco.root "${KEEPDIR}/${exp}/" 2>/dev/null
+  if [ "${KEEP}" = aod ]; then
+    a=AOD.pool.root; [ "${exp}" = cms ] && a=step3_reco.root   # CMS: the AODSIM (CMS_WRITE_AODSIM=1 above), not the MiniAOD
+    cp -f "${OUT}/${exp}/${a}" "${KEEPDIR}/${exp}/" 2>/dev/null || { echo "[job] keep=aod: no ${exp}/${a}"; [ "${rc}" = 0 ] && rc=1; }
+  fi
   { [ "${KEEP}" = std ] || [ "${KEEP}" = all ]; } && cp -f "${OUT}/${exp}"/AOD.pool.root "${OUT}/${exp}"/EVNT.pool.root "${OUT}/${exp}"/step3_reco*.root "${OUT}/${exp}"/step4_reco.root "${OUT}/${exp}"/step5_miniaod.root "${KEEPDIR}/${exp}/" 2>/dev/null
   [ "${KEEP}" = all ]  && cp -f "${OUT}/${exp}"/HITS.pool.root "${OUT}/${exp}"/step[0-3]_*.root "${KEEPDIR}/${exp}/" 2>/dev/null
 done
@@ -87,8 +104,11 @@ if ls "${OUT}"/delphes/*_delphes.root >/dev/null 2>&1; then
   mkdir -p "${KEEPDIR}/delphes"; cp -f "${OUT}"/delphes/*_delphes.root "${OUT}"/delphes/*.tcl "${KEEPDIR}/delphes/" 2>/dev/null
   [ "${LOGS}" = 1 ] && cp -f "${OUT}"/delphes/log.* "${OUT}"/delphes/cmd.* "${KEEPDIR}/delphes/" 2>/dev/null
 fi
+cp -f "${OUT}"/timing.json "${KEEPDIR}/" 2>/dev/null; cp -rf "${OUT}"/qa "${KEEPDIR}/" 2>/dev/null
 cp -f "${OUT}"/atlas.log "${OUT}"/cms.log "${OUT}"/delphes.log "${REPO}/PROVENANCE" "${KEEPDIR}/" 2>/dev/null
 echo "[job] keeping $(du -sh "${KEEPDIR}" | cut -f1)"
+
+[ "${rc}" = 0 ] && [ "${QA_RC}" != 0 ] && rc=50   # chain fine, QA failed: documented in the header
 
 # --- deliver: a mounted filesystem (shared FS, EOS FUSE), or xrootd (URL, or an /eos path not mounted here)
 if deliver "${KEEPDIR}" "${FINAL}"; then echo "[job] delivered to ${FINAL}"; else echo "[job] delivery to ${FINAL} FAILED"; rc=$((rc + 100)); fi

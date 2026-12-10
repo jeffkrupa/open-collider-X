@@ -27,6 +27,7 @@ source "${REPO}/gen/env_lcg.sh"
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 cp "${CARD}" "${OUT}/pythia.cmnd"
 echo "[gen] ${PROC} seed=${SEED} nev=${NEV} -> ${OUT}"
-( cd "${OUT}" && "${REPO}/gen/build/gen_hepmc" pythia.cmnd "${SEED}" "${NEV}" events ) > "${OUT}/gen.log" 2>&1
+TIMEV=""; [ -x /usr/bin/time ] && TIMEV="/usr/bin/time -v -o ${OUT}/gen.time"   # wall, user+sys, peak RSS, exit status (scripts/qa.py)
+( cd "${OUT}" && ${TIMEV} "${REPO}/gen/build/gen_hepmc" pythia.cmnd "${SEED}" "${NEV}" events ) > "${OUT}/gen.log" 2>&1
 tail -1 "${OUT}/gen.log"
 sha256sum "${OUT}/events.hepmc3" "${OUT}/events.hepmc2" | tee "${OUT}/SHA256SUMS"

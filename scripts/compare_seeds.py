@@ -20,8 +20,10 @@ differences d_i = s_i(A) - s_i(B) and n_i(A) - n_i(B) give z = mean(d) / (std(d)
 simulate the same generated events, this paired test is far more sensitive than comparing two independent samples.
 Branches with |z| > Z_FLAG (5) are listed: with ~1000 branches, |z| > 5 does not happen by chance.
 """
-import sys, re, json, argparse
+import sys, os, re, json, argparse
 import numpy as np, uproot, awkward as ak
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -P does not
+from steplogs import steps, loops   # the step-log parsers are shared with scripts/qa.py
 
 Z_FLAG = 5.0
 p = argparse.ArgumentParser(); p.add_argument("a"); p.add_argument("b"); p.add_argument("--json")
@@ -96,45 +98,6 @@ def compare_tree(fa, fb, tree, evkeys):
                        "mean_n_a": float(ca.mean()), "mean_n_b": float(cb.mean()), "z_n": zscore(ca.astype(float) - cb)})
     out.update(branches=len(ka & kb), identical=ident, same_shape=shape, shape_diff=ragged, not_numeric=skipped, rows=rows)
     return out
-
-
-def steps(log):
-    res = {}
-    try: txt = open(log).read()
-    except OSError: return res
-    for m in re.finditer(r"\[(atlas|cms)\] (\S+) \tElapsed \(wall clock\) time \(h:mm:ss or m:ss\): ([\d:.]+)\n\[\w+\] \S+ \tMaximum resident set size \(kbytes\): (\d+)", txt):
-        parts = [float(x) for x in m.group(3).split(":")]; t = sum(x * 60 ** i for i, x in enumerate(reversed(parts)))
-        res[m.group(2)] = (t, int(m.group(4)) / 1024 ** 2)
-    return res
-
-
-ATLAS_LOGS = {"1_gen": ["log.generate"], "2_sim": ["log.EVNTtoHITS"], "3_reco": ["log.HITtoRDO", "log.RAWtoALL"], "4_deriv": ["log.Derivation"]}
-MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
-
-
-def loops(d):
-    """event-loop seconds per step: Athena 'start processing event' .. last 'done processing event' (HH:MM:SS at the line
-    start, summed over the step's logs), cmsRun first .. last 'Begin processing the Nth record'"""
-    res = {}
-    for step, logs in ATLAS_LOGS.items():
-        tot = 0.0
-        for lg in logs:
-            try: txt = open(f"{d}/atlas/{lg}", errors="replace").read()
-            except OSError: tot = None; break
-            a = re.search(r"^(\d\d):(\d\d):(\d\d) .*start processing event", txt, re.M)
-            b = re.findall(r"^(\d\d):(\d\d):(\d\d) .*done processing event", txt, re.M)
-            if not a or not b: tot = None; break
-            t0 = int(a.group(1)) * 3600 + int(a.group(2)) * 60 + int(a.group(3)); t1 = int(b[-1][0]) * 3600 + int(b[-1][1]) * 60 + int(b[-1][2])
-            tot += (t1 - t0) % 86400
-        if tot is not None: res[f"atlas {step}"] = tot
-    for step in ("1_gensim", "2_digiraw", "3_reco", "4_nano"):
-        try: txt = open(f"{d}/cms/log.{step}", errors="replace").read()
-        except OSError: continue
-        m = re.findall(r"Begin processing the \d+\w\w record\..* at (\d+)-(\w+)-(\d+) (\d+):(\d+):([\d.]+)", txt)
-        if len(m) < 2: continue
-        day = lambda x: (int(x[2]) * 372 + MONTHS.get(x[1], 0) * 31 + int(x[0])) * 86400 + int(x[3]) * 3600 + int(x[4]) * 60 + float(x[5])
-        res[f"cms {step}"] = day(m[-1]) - day(m[0])
-    return res
 
 
 def sums(d):
