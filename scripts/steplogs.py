@@ -47,8 +47,8 @@ def marks(log):
     starts, done = {}, None
     try: txt = open(log, errors="replace").read()
     except OSError: return starts, done
-    pat = r"\w{3} (\w{3}) +(\d+) (\d\d):(\d\d):(\d\d) \w+ (\d{4})"
-    dt = lambda g: datetime.datetime(int(g[5]), MONTHS[g[0]], int(g[1]), int(g[2]), int(g[3]), int(g[4]))
+    pat = r"\w{3} (\w{3}) +(\d+) (\d\d):(\d\d):(\d\d)( [AP]M)? \w+ (\d{4})"   # `date`; with a 12-hour locale (en_US) "09:17:25 PM"
+    dt = lambda g: datetime.datetime(int(g[6]), MONTHS[g[0]], int(g[1]), int(g[2]) % 12 + 12 * (g[5] == " PM") if g[5] else int(g[2]), int(g[3]), int(g[4]))
     for m in re.finditer(r"\[\w+\] === (\S+): " + pat + r" ===", txt): starts[m.group(1)] = dt(m.groups()[1:])
     m = re.search(r"\[\w+\] done: " + pat, txt)
     if m: done = dt(m.groups())
