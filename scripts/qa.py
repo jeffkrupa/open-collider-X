@@ -1,5 +1,5 @@
 """qa.py <run dir> [--out DIR] [--requested N] [--process P] [--rc RC] [--concurrency MODE] [--cpus-used N] [--job-wall S]
-                 [--allow-missing-timing]
+                 [--steps "gen atlas cms"] [--allow-missing-timing]
 Run it with scripts/qa.sh (python3 with uproot, awkward, numpy, matplotlib from the pinned LCG view).
 
 QA and timing of ONE run (the layout of run_all.sh / of a delivery: gen/, atlas/, cms/, atlas.log, cms.log). condor/job.sh calls it
@@ -17,24 +17,37 @@ known for the steps in steplogs.ATLAS_LOGS / CMS_STEPS.
 
 timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.2_sim):
   <S>.wall_s, <S>.wall_s_per_event      wall time of the step (includes start-up and shutdown), and divided by the events processed
-  <S>.loop_s, <S>.loop_s_per_event      first to last event (null for gen: no event timestamps; Athena logs have a 1 s resolution)
-  <S>.startup_s                         step start to first event (null for gen)
+  <S>.loop_s, <S>.loop_s_per_event      the event loop (null for gen: no event timestamps). Athena: first "start processing event" to
+                                        "Application Manager Stopped" (1 s resolution), summed over the step's logs. cmsRun: first "Begin
+                                        processing" to the END OF cmsRun (= wall_s - startup_s: its log has no end-of-loop line, so this
+                                        includes cmsRun's end-of-job, a few seconds). Per event = / events: in a run of a few events
+                                        the first event (lazy initialisation) and that end-of-job dominate it
+  <S>.startup_s                         step start to first event (null for gen); +-1 s (the step start is a `date` line). atlas.3_reco
+                                        runs two Athena jobs (HITtoRDO, RAWtoALL): the start-up of both, incl. the end of the first
   <S>.cpu_s, <S>.cpu_efficiency         user+sys CPU time of the step and its descendants; cpu_s / (wall_s * threads)
-  <S>.threads                           threads given to the step (Athena: "threads = N" / PerfMonMTSvc line of its log; cmsRun: "setting # threads N"; gen: 1)
-  <S>.peak_rss_kb                       max RSS of the largest process of the step (time -v)
-  <S>.exit_status                       exit status of the step (time -v)
-  <S>.out.<file>.bytes, <S>.out.<file>.bytes_per_event   output files of the step that exist, size and size / events
+  <S>.threads                           threads the step ran with, read from its log (Athena: "threads = N" / PerfMonMTSvc line; cmsRun:
+                                        "setting # threads N"; gen: 1). atlas.1_gen and atlas.4_deriv are serial (1) whatever the job
+                                        has: the cores given to the job are cpus_used, the ATLAS setting atlas_threads_env
+  <S>.peak_rss_kb                       max RSS of the largest process of the step (time -v). In the concurrent mode an ATLAS and a
+                                        CMS step run at the same time: the job needs the sum of the two
+  <S>.exit_status                       exit status of the step (time -v); 128 + N if it was killed by signal N
+  <S>.out.<file>.bytes, <S>.out.<file>.bytes_per_event   output files of the step that exist, size and size / events. A file has a
+                                        fixed part (metadata, branch headers), so a run of a few events overstates the size per event
   events processed = events requested (the generator replaces events it drops, so the chain processes N, see the checks)
   process, seed, events_requested, events_generated, events_atlas, events_cms (events found in DAOD_PHYSLITE / NanoAOD),
   job_wall_s (+ job_wall_source), concurrency (concurrent | sequential | JOB_STEPS list, or "inferred ..." from the logs),
   run_all_rc, cpus_used, atlas_threads_env,
-  machine.arch, machine.cpu_model, machine.cpus_logical, machine.cpus_affinity, machine.mem_total_gb, machine.mem_cgroup_limit_gb,
-  machine.hostname, machine.kernel, machine.note   (measured where qa.py runs: right for a job, not for a run analysed later)
+  machine.arch, machine.cpu_model, machine.cpus_logical, machine.cpus_affinity, machine.mem_total_gb,
+  machine.cpus_cgroup_quota, machine.mem_cgroup_limit_gb (cgroup v2 limits on this process, e.g. a container's --cpus / --memory;
+  null = none found; not read on cgroup v1 hosts), machine.hostname, machine.kernel,
+  machine.note   (measured where qa.py runs: right for a job, not for a run analysed later)
   release.athena, release.cmssw, release.scram_arch, release.lcg, release.pythia (versions.env of the repo and the logs),
   repo.commit, repo.provenance_date, repo.uncommitted
-Timing completeness (check "timing_complete"): per step wall, wall per event, cpu, efficiency, threads, peak RSS, exit status
+Timing completeness (check "timing_complete"): per step wall, wall per event, cpu, efficiency, threads, peak RSS
 must be present and positive; loop and start-up present and >= 0 for every step but gen (a 5-event Athena loop can be 0 s at
 the 1 s resolution of its log). --allow-missing-timing relaxes this one check only (deliveries made before the instrumentation).
+--steps "gen atlas" (condor/job.sh JOB_STEPS): a partial chain; only the experiments named are checked. A run whose events were
+replayed (run_all.sh GEN_INPUT_DIR, "generator not run" in gen.log) has no generator step: its gen.* timing is null, not a failure.
 """
 import sys, os, re, json, glob, argparse, platform, socket, subprocess, datetime
 import numpy as np, uproot, awkward as ak
@@ -122,10 +135,28 @@ def machine():
     m["cpu_model"] = model
     try: m["mem_total_gb"] = round(int(re.search(r"MemTotal:\s+(\d+)", open("/proc/meminfo").read()).group(1)) / 1024 ** 2, 1)
     except Exception: m["mem_total_gb"] = None
-    try:
-        v = open("/sys/fs/cgroup/memory.max").read().strip(); m["mem_cgroup_limit_gb"] = round(int(v) / 1024 ** 3, 1) if v.isdigit() else None
-    except OSError: m["mem_cgroup_limit_gb"] = None
+    m["cpus_cgroup_quota"], m["mem_cgroup_limit_gb"] = cgroup_limits()
     return {f"machine.{k}": v for k, v in m.items()}
+
+
+def cgroup_limits(root="/sys/fs/cgroup", proc="/proc/self/cgroup"):
+    """(CPU quota in cores, memory limit in GB) of this process under cgroup v2, None where there is no limit: the smallest
+    cpu.max / memory.max of its own cgroup and of every ancestor visible under `root` (in a container with its own cgroup
+    namespace that is the container's --cpus / --memory). os.cpu_count() and the affinity mask do not see a CPU quota."""
+    cpu, mem = [], []
+    try: d = os.path.normpath(root + "/" + next(l.split("::", 1)[1].strip() for l in open(proc) if l.startswith("0::")))
+    except Exception: d = root
+    while d.startswith(root):
+        try:
+            q, per = open(f"{d}/cpu.max").read().split()
+            if q != "max": cpu.append(int(q) / int(per))
+        except Exception: pass
+        try:
+            v = open(f"{d}/memory.max").read().strip()
+            if v.isdigit(): mem.append(int(v) / 1024 ** 3)
+        except Exception: pass
+        d = os.path.dirname(d)
+    return (round(min(cpu), 2) if cpu else None), (round(min(mem), 1) if mem else None)
 
 
 def repo_info(run):
@@ -190,7 +221,7 @@ def step_outputs(run, exp, step):
         try: cmd = open(f"{run}/atlas/cmd.{step}").read()
         except OSError: return []
         names = []
-        for f in re.findall(r"--output\w+File (\S+)", cmd):
+        for f in re.findall(r"--output\w+File[ =](\S+)", cmd):   # Gen_tf is called with --outputEVNTFile=EVNT.pool.root
             names += sorted(os.path.basename(g) for g in glob.glob(f"{run}/atlas/DAOD_*.{f}")) if f == "out.pool.root" else [f]
         return [f"atlas/{n}" for n in names]
     try: cfg = open(f"{run}/cms/step{step}_cfg.py").read()
@@ -204,7 +235,7 @@ def build_timing(run, nev, gen_events):
     starts_all = {}
     for exp in ("atlas", "cms"):
         s, _ = marks(f"{run}/{exp}.log"); starts_all.update({f"{exp} {k}": v for k, v in s.items()})
-    win = windows(run, starts_all)
+    win = windows(run, starts_all, ends=True)
     rows = [("gen", "gen", f"{run}/gen/gen.time", None)] + [(f"{e}.{s}", e, f"{run}/{e}/log.{s}", s) for e in ("atlas", "cms") for s in found[e]]
     for key, exp, path, step in rows:
         tv = timev(path)
@@ -215,9 +246,12 @@ def build_timing(run, nev, gen_events):
         w = win.get(f"{exp} {step}", {}) if step else {}
         th = 1 if exp == "gen" else threads_of(run, exp, step)
         cpu = tv["user_s"] + tv["sys_s"] if tv["user_s"] is not None and tv["sys_s"] is not None else None
-        wall = tv["wall_s"]
+        wall = tv["wall_s"]; loop = w.get("loop_s")
+        # cmsRun logs when an event starts, not when the loop ends: first to last event START misses the events still running (all of
+        # them when events <= threads), so the CMS loop is taken to the end of cmsRun (it then includes cmsRun's end-of-job, a few seconds)
+        if exp == "cms" and wall is not None and w.get("startup_s") is not None: loop = max(0.0, wall - w["startup_s"])
         pe = lambda x: None if x is None or not nev else x / nev
-        t.update({f"{key}.wall_s": wall, f"{key}.wall_s_per_event": pe(wall), f"{key}.loop_s": w.get("loop_s"), f"{key}.loop_s_per_event": pe(w.get("loop_s")),
+        t.update({f"{key}.wall_s": wall, f"{key}.wall_s_per_event": pe(wall), f"{key}.loop_s": loop, f"{key}.loop_s_per_event": pe(loop),
                   f"{key}.startup_s": w.get("startup_s"), f"{key}.cpu_s": cpu, f"{key}.threads": th,
                   f"{key}.cpu_efficiency": cpu / (wall * th) if cpu is not None and wall and th else None,
                   f"{key}.peak_rss_kb": tv["rss_kb"], f"{key}.exit_status": tv["exit_status"]})
@@ -299,8 +333,9 @@ def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
 def main():
     p = argparse.ArgumentParser(); p.add_argument("run"); p.add_argument("--out"); p.add_argument("--requested", type=int); p.add_argument("--process")
     p.add_argument("--rc", type=int); p.add_argument("--concurrency"); p.add_argument("--cpus-used", type=int); p.add_argument("--job-wall", type=float)
-    p.add_argument("--allow-missing-timing", action="store_true"); a = p.parse_args()
+    p.add_argument("--allow-missing-timing", action="store_true"); p.add_argument("--steps", default="gen atlas cms"); a = p.parse_args()
     run = a.run.rstrip("/"); out = (a.out or run).rstrip("/"); os.makedirs(f"{out}/qa", exist_ok=True)
+    exps = [e for e in ("atlas", "cms") if e in a.steps.split()]   # a partial chain (condor/job.sh JOB_STEPS) is checked for the experiments it ran
     checks = []
     def check(name, passed, value, expectation): checks.append({"name": name, "passed": bool(passed), "value": value, "expectation": expectation})
 
@@ -324,18 +359,20 @@ def main():
     st = {}
     for key in ["gen"] + [f"{e}.{s}" for e in ("atlas", "cms") for s in found[e]]:
         st[key] = t.get(f"{key}.exit_status")
-    gen_ok = os.path.isfile(f"{run}/gen/events.hepmc3") or os.path.isfile(f"{run}/gen/events.hepmc3.gz")
-    if st["gen"] is None and ej is not None and re.search(r"wrote \d+ events", open(f"{run}/gen/gen.log", errors="replace").read() if os.path.isfile(f"{run}/gen/gen.log") else ""):
-        st["gen"] = 0   # no gen.time (run before the instrumentation): events.json and the "wrote N events" line of gen.log exist
-        t["gen.exit_status"], t["gen.exit_status_source"] = 0, "inferred from gen.log"
-    missing = [f"{e}.{s}" for e in EXPECTED for s in EXPECTED[e] if f"{e}.{s}" not in st]
+    gen_log = open(f"{run}/gen/gen.log", errors="replace").read() if os.path.isfile(f"{run}/gen/gen.log") else ""
+    replayed = "generator not run" in gen_log   # run_all.sh GEN_INPUT_DIR: the events were taken from a stored delivery, there is no generator step to time
+    if st["gen"] is None and ej is not None and (replayed or re.search(r"wrote \d+ events", gen_log)):
+        st["gen"] = 0   # no gen.time (run before the instrumentation, or events replayed): events.json and the line of gen.log exist
+        t["gen.exit_status"], t["gen.exit_status_source"] = 0, "generator not run (GEN_INPUT_DIR)" if replayed else "inferred from gen.log"
+    missing = [f"{e}.{s}" for e in exps for s in EXPECTED[e] if f"{e}.{s}" not in st]
     bad = {k: v for k, v in st.items() if v != 0}
     check("steps_exit_status", not bad and not missing and (a.rc in (None, 0)), {"exit_status": st, "failed_or_no_log": bad, "expected_steps_not_found": missing, "run_all_rc": a.rc},
-          "gen, atlas 1_gen..4_deriv and cms 1_gensim..4_nano all found with exit status 0; run_all rc 0")
+          "gen, atlas 1_gen..4_deriv and cms 1_gensim..4_nano all found with exit status 0; run_all rc 0" + ("" if len(exps) == 2 else f" (steps run: {a.steps})"))
 
     # --- check 2: final outputs exist and open; read them
     qa_ = qc = None; ev = {}; tr = {}
     for name, rel, tree in (("atlas", ATLAS_FILE, ATLAS_TREE), ("cms", CMS_FILE, CMS_TREE)):
+        if name not in exps: continue
         f = f"{run}/{rel}"; ok, why = False, None
         if not os.path.isfile(f): why = "file missing"
         else:
@@ -349,7 +386,7 @@ def main():
     drop = {k: (ej or {}).get(k) for k in ("dropped_malformed", "dropped_mixed_partonic", "dropped_ep_violation")}
     check("events_generated", ej is not None and nreq is not None and ej.get("nevents") == nreq, {"found": (ej or {}).get("nevents"), "requested": nreq, "dropped_and_replaced": drop},
           "gen/events.json nevents == events requested (dropped events are replaced by the generator)")
-    for name in ("atlas", "cms"):
+    for name in exps:
         check(f"events_{name}", name in ev and ev[name] == nreq, {"found": ev.get(name), "requested": nreq},
               "events in the final file == events requested. Legitimately lost: none. The generator replaces what it drops, so the chain is fed exactly N events")
 
@@ -367,13 +404,15 @@ def main():
         except Exception as e: check(f"{name}_read", False, str(e)[:200], "the plotted quantities can be read")
 
     # --- event numbers, finiteness, non-empty
-    if "atlas" in tr and "cms" in tr and has(tr["atlas"], A["event"]) and has(tr["cms"], C["event"]):
-        ea, ec = np.sort(ak.to_numpy(get(tr["atlas"], A["event"]))), np.sort(ak.to_numpy(get(tr["cms"], C["event"])))
+    try: ea, ec = [np.sort(ak.to_numpy(get(tr[n], b))) if n in tr and has(tr[n], b) else None for n, b in (("atlas", A["event"]), ("cms", C["event"]))]
+    except Exception as e: ea = ec = None; check("event_numbers_read", False, str(e).strip().splitlines()[0][:200], "the event-number branches can be read")
+    if len(exps) < 2: pass   # one experiment only: nothing to compare
+    elif ea is not None and ec is not None:
         same = len(ea) == len(ec) and bool((ea == ec).all()); contiguous = bool((ea == np.arange(1, len(ea) + 1)).all())
         check("same_event_numbers", same, {"atlas_n": len(ea), "cms_n": len(ec), "atlas_is_1_to_N": contiguous, "n_only_in_atlas": int(len(np.setdiff1d(ea, ec))), "n_only_in_cms": int(len(np.setdiff1d(ec, ea)))},
               "the same set of event numbers in DAOD_PHYSLITE and NanoAOD (the generator numbers events 1..N)")
         check("event_numbers_unique", len(np.unique(ea)) == len(ea) and len(np.unique(ec)) == len(ec), None, "no event number twice in a file")
-    else: check("same_event_numbers", False, "an output or its event-number branch is missing", "the same set of event numbers in both files")
+    else: check("same_event_numbers", False, "an output or its event-number branch is missing or unreadable", "the same set of event numbers in both files")
     for name, q in (("atlas", qa_), ("cms", qc)):
         if q is None: continue
         nonfin = [k for k, v in q.items() if not finite(v)]
@@ -384,7 +423,7 @@ def main():
     # --- timing completeness
     pos = ("wall_s", "wall_s_per_event", "cpu_s", "cpu_efficiency", "threads", "peak_rss_kb")
     bad_t = []
-    for key in ["gen"] + [f"{e}.{s}" for e in ("atlas", "cms") for s in found[e]]:
+    for key in ([] if replayed else ["gen"]) + [f"{e}.{s}" for e in ("atlas", "cms") for s in found[e]]:
         for f in pos:
             v = t.get(f"{key}.{f}")
             if v is None or not v > 0: bad_t.append(f"{key}.{f}={v}")
