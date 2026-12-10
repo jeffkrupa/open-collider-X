@@ -1,0 +1,35 @@
+# Files under /cvmfs/atlas-condb.cern.ch that the four ATLAS transforms opened in a traced 1-event ttbar run (strace,
+# 2026-12-10, lxplus988; .pi/step1_probes/atlas_traced_paths_1event.txt.gz): the POOL file catalog and 31 payload files.
+# conditions.sh requires every one of them to be in the staged set (pool_stage.py --must-have).
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cmccond/cmccond.000001.conditions.recon.pool.v0000/oflcond.000001.conditions.recon.pool.v0000._0058.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cmccond/cmccond.000001.conditions.simul.pool.v0000/oflcond.000002.conditions.simul.pool.v0000._0029.pool.root__DQ2-1250194490
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cmccond/cmccond.000001.conditions.simul.pool.v0000/oflcond.000002.conditions.simul.pool.v0000._0053.pool.root__DQ2-1250193473
+/cvmfs/atlas-condb.cern.ch/repo/conditions/comcond/comcond.000004.lar_conditions.recon.pool.v0000/oflcond.000003.conditions.simul.pool.v0000._0044.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond08/cond08_mc.000001.gen.COND/cond08_mc.000001.gen.COND._0017.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond08/cond08_mc.000001.gen.COND/cond08_mc.000001.gen.COND._0053.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond08/cond08_mc.000003.gen.COND/cond08_mc.000003.gen.COND._0064.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000009.gen.COND/cond09_mc.000009.gen.COND._0011.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000010.gen.COND/cond09_mc.000010.gen.COND._0002.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000013.gen.COND/cond09_mc.000013.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000019.gen.COND/cond09_mc.000019.gen.COND._0010.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000027.gen.COND/cond09_mc.000027.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000059.gen.COND/cond09_mc.000059.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000079.gen.COND/cond09_mc.000079.gen.COND._0002.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000106.gen.COND/cond09_mc.000106.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000114.gen.COND/cond09_mc.000114.gen.COND._0003.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000126.gen.COND/cond09_mc.000126.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000170.gen.COND/cond09_mc.000170.gen.COND._0003.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000173.gen.COND/cond09_mc.000173.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000187.gen.COND/cond09_mc.000187.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000189.gen.COND/cond09_mc.000189.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000189.gen.COND/cond09_mc.000189.gen.COND._0002.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000189.gen.COND/cond09_mc.000189.gen.COND._0006.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000190.gen.COND/cond09_mc.000190.gen.COND._0002.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000194.gen.COND/cond09_mc.000194.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000194.gen.COND/cond09_mc.000194.gen.COND._0002.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000198.gen.COND/cond09_mc.000198.gen.COND._0003.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000205.gen.COND/cond09_mc.000205.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond09/cond09_mc.000207.gen.COND/cond09_mc.000207.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/cond12/cond12_data.000029.gen.COND/cond12_data.000029.gen.COND._0001.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/oflcond/oflcond.000003.conditions.simul.pool.v0000/oflcond.000003.conditions.simul.pool.v0000._0061.pool.root
+/cvmfs/atlas-condb.cern.ch/repo/conditions/poolcond/PoolFileCatalog.xml

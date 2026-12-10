@@ -1,0 +1,8 @@
+# POOL conditions files that the ATLAS job configuration names itself, by file GUID, without any COOL folder: no copy
+# of COOL folders can find them. One per line: GUID, then a comment. conditions.sh stages each (pool_stage.py --direct).
+# How found: `grep "CondProxyProvider.*Inputs" log.*` in the reference logs
+# (reference/x86_64/ttbar_13p6TeV/seed150000/atlas/) gives one input, in RAWtoALL and in Derivation, none in the other
+# steps; and it is the only one of the 31 traced POOL files (atlas_pool_files_seen.txt) that no copied folder references.
+# If a release or configuration change adds another, pool_stage.py fails on its --must-have check, provided the traced
+# list is renewed with it.
+BC292F26-AE73-9041-BF5C-BCE6C5C651EC   # CondProxyProvider "Inputs: FID:..." = cond09/cond09_mc.000079.gen.COND/cond09_mc.000079.gen.COND._0002.pool.root (1,100,272 bytes)
