@@ -1,0 +1,60 @@
+#!/bin/bash
+# Pileup pool, one job: generate <nevents> minimum-bias events and simulate them in one detector or both. No digitisation,
+# no reconstruction, no mixing: the pool files are the input of a later pileup step.
+#
+#   pileup/build_pool.sh <card> <seed> <nevents> <outdir> [detectors]
+#   e.g. pileup/build_pool.sh minbias_inelastic_13p6TeV 100001 250 /data/pool/seed100001            # ATLAS and CMS
+#        pileup/build_pool.sh minbias_inelastic_13p6TeV 100001 250 /data/pool/seed100001 cms        # "atlas", "cms" or "atlas cms"
+#
+# Pool files:   <outdir>/atlas/HITS.pool.root      ATLAS HITS
+#               <outdir>/cms/step1_gensim.root     CMS GEN-SIM, RAWSIM event content
+# Also there:   the usual layout of run_all.sh (gen/ with the HepMC files, atlas/EVNT.pool.root, step logs, cmd.*, the chain
+#               scripts, atlas.log, cms.log) and pool_ids.json / pool_ids.txt, the identities read back from the pool files
+#               (summary / one line "<detector> <run> <lumi> <event>" per event).
+#
+# This is run_all.sh with the pool knobs of atlas/run_atlas.sh and cms/run_cms.sh set, nothing else: the generator, both
+# simulations and every physics setting (geometry, conditions, simulator, ATLAS simulation preset, CMS beam spot, seeds) are
+# those of the signal chain, which is stopped after the simulation step. The same events go to both detectors.
+#
+# Identity of a pool event, unique across pool jobs as long as their seeds differ (a record of the pool events that a signal
+# event used then names them without ambiguity):
+#     FIRST = <seed> * 10000 + 1
+#     ATLAS   event number FIRST .. FIRST+nevents-1 (run number and lumi blocks are set by the simulation preset)
+#     CMS     run 1, luminosity block <seed>, event number FIRST .. FIRST+nevents-1
+# The pool event with number E is event E - <seed>*10000 of the generator job with seed E / 10000, in both detectors.
+# Limits, checked here: nevents <= 10000; <seed> <= 214747, which keeps event numbers below 2^31 (HepMC event numbers are int).
+# After the run the identities are read back from the pool files and compared with the above (pileup/pool_ids.py): the job
+# fails if a pool file does not hold exactly these events.
+set -eo pipefail
+CARD="${1:?card name, see config/pythia/ (e.g. minbias_inelastic_13p6TeV)}"; SEED="${2:?seed}"; NEV="${3:?nevents}"; OUT="${4:?output directory}"
+DETS="${5:-atlas cms}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${REPO}/scripts/common.sh"
+STRIDE=10000
+case "${SEED}${NEV}" in *[!0-9]*) echo "[pool] seed and nevents must be non-negative integers"; exit 1;; esac
+[ "${NEV}" -ge 1 ] && [ "${NEV}" -le "${STRIDE}" ] || { echo "[pool] nevents=${NEV}: 1 to ${STRIDE} per seed (event numbers are seed*${STRIDE}+k)"; exit 1; }
+[ "${SEED}" -ge 1 ] && [ "${SEED}" -le $(( (2147483647 - STRIDE) / STRIDE )) ] || { echo "[pool] seed=${SEED}: 1 to $(( (2147483647 - STRIDE) / STRIDE )) (event numbers must stay below 2^31)"; exit 1; }
+FIRST=$(( SEED * STRIDE + 1 ))
+STEPS="gen"
+for d in ${DETS}; do case "${d}" in atlas|cms) STEPS="${STEPS} ${d}";; *) echo "[pool] unknown detector '${d}' (atlas, cms)"; exit 1;; esac; done
+[ "${STEPS}" != gen ] || { echo "[pool] no detector given"; exit 1; }
+mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
+echo "[pool] card=${CARD} seed=${SEED} nevents=${NEV} detectors='${DETS}' events ${FIRST}..$(( FIRST + NEV - 1 )) (CMS luminosity block ${SEED}) -> ${OUT}"
+
+export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
+export CMS_STOP_AFTER=sim CMS_FIRST_LUMI="${SEED}" CMS_FIRST_EVENT="${FIRST}"
+STEPS="${STEPS}" "${REPO}/run_all.sh" "${CARD}" "${SEED}" "${NEV}" "${OUT}"
+
+# Read the identities back (python3 with uproot from the pinned LCG view: natively on an EL9 host, else in the EL9 image, as
+# scripts/qa.sh does) and compare with what was asked for.
+ARGS=(--seed "${SEED}" --nevents "${NEV}" --first-event "${FIRST}" --json "${OUT}/pool_ids.json" --list "${OUT}/pool_ids.txt")
+[[ " ${DETS} " == *" atlas "* ]] && ARGS+=(--atlas "${OUT}/atlas/HITS.pool.root")
+[[ " ${DETS} " == *" cms "* ]] && ARGS+=(--cms "${OUT}/cms/step1_gensim.root")
+if grep -qs 'platform:el9' /etc/os-release; then
+  ( source "${REPO}/gen/env_lcg.sh" >/dev/null 2>&1; python3 -P "${REPO}/pileup/pool_ids.py" "${ARGS[@]}" )
+else
+  source "${REPO}/config/versions.env"
+  apptainer exec --no-home $(apptainer_binds) -B "${REPO}" -B "${OUT}" "${ATLAS_CONTAINER}" \
+    bash -c 'source "$0/gen/env_lcg.sh" >/dev/null 2>&1; exec python3 -P "$0/pileup/pool_ids.py" "$@"' "${REPO}" "${ARGS[@]}"
+fi
+echo "[pool] done: ${OUT}"

@@ -51,6 +51,20 @@ if [ "${CMS_TRACKS_CLUSTERS}" = "1" ]; then   # the keep statements and the tabl
   RECO_CUSTOMISE="--customise HepMCTools/Relabel/pfnano_customise.keepTracksClusters"
   NANO_CUSTOMISE="${NANO_CUSTOMISE} --customise HepMCTools/Relabel/pfnano_customise.tracksClusters"
 fi
+# Pileup-pool knobs (NOT physics; used by pileup/build_pool.sh). All empty by default, and then cms_chain.sh and the step
+# configurations are byte-identical to the ones written before the knobs existed.
+#   CMS_STOP_AFTER=sim     stop after step 1: step1_gensim.root (GEN-SIM, RAWSIM content) only.
+#   CMS_FIRST_LUMI=<n>     luminosity block of the events (process.source.firstLuminosityBlock; the source's default is 1)
+#   CMS_FIRST_EVENT=<n>    number of the first event (process.source.firstEvent; default 1); events are n, n+1, ...
+# MCFileSource takes run, luminosity block and event number from these source parameters, not from the HepMC file. The run stays 1.
+CMS_STOP_AFTER="${CMS_STOP_AFTER:-}"; CMS_FIRST_LUMI="${CMS_FIRST_LUMI:-}"; CMS_FIRST_EVENT="${CMS_FIRST_EVENT:-}"
+case "${CMS_STOP_AFTER}" in ""|sim) ;; *) echo "[cms] CMS_STOP_AFTER='${CMS_STOP_AFTER}': empty or 'sim'"; exit 1;; esac
+case "${CMS_FIRST_LUMI}${CMS_FIRST_EVENT}" in *[!0-9]*) echo "[cms] CMS_FIRST_LUMI='${CMS_FIRST_LUMI}' CMS_FIRST_EVENT='${CMS_FIRST_EVENT}': positive integers"; exit 1;; esac
+SOURCE_IDS=""   # appended to the --customise_commands of step 1
+[ -z "${CMS_FIRST_LUMI}" ] || SOURCE_IDS="${SOURCE_IDS}; process.source.firstLuminosityBlock = cms.untracked.uint32(${CMS_FIRST_LUMI})"
+[ -z "${CMS_FIRST_EVENT}" ] || SOURCE_IDS="${SOURCE_IDS}; process.source.firstEvent = cms.untracked.uint32(${CMS_FIRST_EVENT})"
+STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing in it is expanded here); the EXIT trap copies the results
+[ "${CMS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[cms] CMS_STOP_AFTER=sim: no DIGI, RECO, NANO"; echo "[cms] done: $(date)"; ls -la *.root; exit 0'
 
 cat > "${OUT}/cms_chain.sh" <<INNER
 #!/bin/bash
@@ -76,10 +90,10 @@ if [ ! -s step1_gensim.root ]; then
   cmsDriver.py SingleMuPt10_pythia8_cfi -s GEN,SIM \$COMMON --beamspot ${CMS_BEAMSPOT} \\
       --datatier GEN-SIM --eventcontent RAWSIM \\
       --customise HepMCTools/Relabel/hepmc_customise.customise \\
-      --customise_commands "process.RandomNumberGeneratorService.g4SimHits.initialSeed = ${SEED}; process.RandomNumberGeneratorService.VtxSmeared.initialSeed = ${SEED}" \\
+      --customise_commands "process.RandomNumberGeneratorService.g4SimHits.initialSeed = ${SEED}; process.RandomNumberGeneratorService.VtxSmeared.initialSeed = ${SEED}${SOURCE_IDS}" \\
       --fileout file:step1_gensim.root --python_filename step1_gensim_cfg.py
   step 1_gensim cmsRun step1_gensim_cfg.py
-fi
+fi${STOP_AFTER_SIM}
 if [ ! -s step2_digiraw.root ]; then
   cmsDriver.py step2 -s DIGI,L1,DIGI2RAW,HLT:${CMS_HLT_MENU} \$COMMON --pileup NoPileUp \\
       --datatier GEN-SIM-RAW --eventcontent RAWSIM \\

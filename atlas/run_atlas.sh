@@ -37,6 +37,17 @@ ATLAS_FRONTIER_SERVER="${ATLAS_FRONTIER_SERVER:-}"
 # names the one that comes with a local replica of the conditions (containers/run3/selfcontained/conditions.sh: it unsets
 # FRONTIER_SERVER and points CORAL_DBLOOKUP_PATH at SQLite files), so the same tags are read from files, without network.
 SETUP_EXTRA=""; [ -z "${ATLAS_SETUP_EXTRA:-}" ] || SETUP_EXTRA=$'\n'"[ -r '${ATLAS_SETUP_EXTRA}' ] || { echo '[atlas] ATLAS_SETUP_EXTRA: cannot read ${ATLAS_SETUP_EXTRA}'; exit 1; }; source '${ATLAS_SETUP_EXTRA}'; echo '[atlas] sourced ${ATLAS_SETUP_EXTRA} (ATLAS_SETUP_EXTRA)'"
+# Pileup-pool knobs (NOT physics; used by pileup/build_pool.sh). Both empty by default, and then atlas_chain.sh is
+# byte-identical to the one written before the knobs existed.
+#   ATLAS_STOP_AFTER=sim    stop after Sim_tf: EVNT and HITS only, no Reco_tf, no Derivation_tf.
+#   ATLAS_FIRST_EVENT=<n>   number of the first event, passed as Gen_tf --firstEvent (the transform's default is 1): events are
+#                           numbered n, n+1, ... in EVNT (EventInfo and the HepMC record) and keep that number in HITS.
+ATLAS_STOP_AFTER="${ATLAS_STOP_AFTER:-}"; ATLAS_FIRST_EVENT="${ATLAS_FIRST_EVENT:-}"
+case "${ATLAS_STOP_AFTER}" in ""|sim) ;; *) echo "[atlas] ATLAS_STOP_AFTER='${ATLAS_STOP_AFTER}': empty or 'sim'"; exit 1;; esac
+case "${ATLAS_FIRST_EVENT}" in *[!0-9]*|0) echo "[atlas] ATLAS_FIRST_EVENT='${ATLAS_FIRST_EVENT}': a positive integer"; exit 1;; esac
+GEN_FIRST_EVENT=""; [ -z "${ATLAS_FIRST_EVENT}" ] || GEN_FIRST_EVENT=" --firstEvent=${ATLAS_FIRST_EVENT}"
+STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'..': nothing in it is expanded here)
+[ "${ATLAS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[atlas] ATLAS_STOP_AFTER=sim: no Reco_tf, no Derivation_tf"; echo "[atlas] done: $(date)"; ls -la *.pool.root; exit 0'
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
 # The inner script runs inside the container. It is written to the output dir so the exact
@@ -64,13 +75,13 @@ rm -rf ./${ATLAS_GEN_JOBCONFIG} && cp -r "${REPO}/atlas/jobconfig/${ATLAS_GEN_JO
 step() { local name=\$1; shift; echo "[atlas] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[atlas] \$name FAILED (see ${OUT}/log.\$name)"; tail -40 "log.\$name"; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[atlas] \$name /"; }
 
 [ -s EVNT.pool.root ] || step 1_gen  Gen_tf.py --ecmEnergy=${ATLAS_ECM_GEV} --maxEvents=${NEV} --randomSeed=${SEED} \
-      --jobConfig=${ATLAS_GEN_JOBCONFIG} --inputGeneratorFile=input.events --outputEVNTFile=EVNT.pool.root
+      --jobConfig=${ATLAS_GEN_JOBCONFIG} --inputGeneratorFile=input.events --outputEVNTFile=EVNT.pool.root${GEN_FIRST_EVENT}
 
 [ -s HITS.pool.root ] || step 2_sim  Sim_tf.py --CA --simulator ${ATLAS_SIMULATOR} \
       --conditionsTag default:${ATLAS_CONDITIONS} --geometryVersion default:${ATLAS_GEOMETRY} \
       --preInclude "EVNTtoHITS:${ATLAS_SIM_PREINCLUDE}" --postInclude "default:PyJobTransforms.UseFrontier" \
       --inputEVNTFile EVNT.pool.root --outputHITSFile HITS.pool.root \
-      --maxEvents ${NEV} --jobNumber ${SEED} --randomSeed ${SEED} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )
+      --maxEvents ${NEV} --jobNumber ${SEED} --randomSeed ${SEED} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )${STOP_AFTER_SIM}
 
 [ -s AOD.pool.root ] || step 3_reco Reco_tf.py --CA --inputHITSFile HITS.pool.root --outputAODFile AOD.pool.root \
       --conditionsTag default:${ATLAS_CONDITIONS} --geometryVersion default:${ATLAS_GEOMETRY} \
