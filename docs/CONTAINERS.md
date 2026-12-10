@@ -58,8 +58,9 @@ of Section 1 itself with the image's apptainer.
   architecture is executed and no emulation is needed. The method was checked on 2026-11-28 for the Run 2 image, which
   has the same base and packages: built for amd64 both ways, every installed file is byte-identical; only package
   databases, logs and the loader cache differ.
-- **Current images** (NERSC, podman-hpc): `multidet-run3:6f48b29-amd64`, `multidet-run3:6f48b29-arm64`, and the
-  manifest list `multidet-run3:6f48b29`.
+- **Which image.** An image is named by the commit it was built from; build the commit you have checked out. The
+  x86_64 tests of Section 4 ran `0446a3f`. No commit since then changes a file that a job executes, except the
+  optional `GEN_INPUT_DIR` branch of `run_all.sh` (`6f48b29`); `reference/` is not in the image.
 
 ## 3. Running the image
 
@@ -162,10 +163,11 @@ will show the same on its first jobs; the loop times do not include it.
 - CMS: the site configuration `config/site/cdn` (`cms.log` prints `SITECONFIG_PATH`), whose only Frontier server is
   `http://cms-frontier.openhtc.io:8080/FrontierProd`.
 
-**Image used and image to hand over.** The test ran `0446a3f`. The current images are `6f48b29`: since `0446a3f`,
-`run_all.sh` gained the optional `GEN_INPUT_DIR` branch and the repository gained `scripts/compare_seeds.*`, the
-README and `containers/aws/host-setup.sh`; the ATLAS and CMS scripts and the pins are unchanged. `6f48b29-amd64` was
-checked with the commands of steps 3 and 4 of Section 5 (generator only): exit 0, October's checksums both ways.
+**Image used, and the reference.** The test ran `0446a3f`. Its delivery is stored in `reference/x86_64` (with the
+HepMC2 file added and three intermediate files left out, `reference/README.md`), next to the three comparison files of
+this section; `containers/run3/acceptance.sh` compares any later run with it. Later images were checked on NERSC with
+the generator-only steps of that script: exit 0, the reference's checksums, both with the image's own generator and
+with `GEN_INPUT_DIR`.
 
 ## 5. ARM acceptance test (not yet run)
 
@@ -177,49 +179,46 @@ under an ARM emulator on a NERSC login node (2026-11-28). The chain itself needs
 On AWS: a Graviton instance such as `m7g.2xlarge` with an AlmaLinux 9 aarch64 AMI. A Graviton vCPU is a physical
 core, where an x86 vCPU is one of a core's two threads; keep that in mind when comparing prices.
 
-**Files to copy to the host**, all under `/pscratch/sd/j/jkrupa/multidet-run3/handover/` (scratch is purged after
-some weeks; everything there can be remade from this repository):
+**What the host needs from here:** a clone of this repository, nothing else. The clone holds the image recipe, the
+x86_64 reference seed (`reference/x86_64`, 66 MB) and the test script. The image is built on the host, natively.
 
-| File | Use |
+**Steps.** `containers/aws/host-setup.sh` is a draft that has never run: read its header, and expect to adjust it.
+
+    # 1. host: scratch, CernVM-FS, podman (as root), and git
+    sudo bash containers/aws/host-setup.sh && sudo dnf -y install git
+    # 2. the image of the commit checked out, for this host's architecture: multidet-run3:<commit, 7 digits>
+    containers/run3/build.sh HEAD
+    # 3. the test: generator only (a minute), a full seed on the x86_64 run's generated events, a full seed with
+    #    this host's own generator, and the comparison of both with the x86_64 reference. About 3.5 hours on 8 cores.
+    containers/run3/acceptance.sh
+    # or step by step:  containers/run3/acceptance.sh gen ; ... same_events ; ... own_gen ; ... compare
+
+The script works in `/scratch/multidet-run3-test` (`WORK`): `out/<step>/ttbar_13p6TeV/seed150000`, `logs/`, and the
+comparisons `cmp_<step>_vs_x86_64.json` with their tables in `logs/cmp_<step>.txt`. Its header lists the variables.
+The steps are the image's ordinary interface (Section 3), nothing special to the test:
+
+| Step | What runs |
 |---|---|
-| `multidet-run3_6f48b29_arm64.tar` | The arm64 image (`podman load`) |
-| `host-setup.sh` | Copy of `containers/aws/host-setup.sh` |
-| `x86/ttbar_13p6TeV/seed150000/` | The x86_64 seed of Section 4, with its generated events, for step 4 |
-
-**Steps.** `host-setup.sh` is a draft: read its header, and expect to adjust it on the first run.
-
-    # 1. host: scratch, CernVM-FS, podman (as root)
-    sudo bash host-setup.sh
-    # 2. image
-    podman load -i multidet-run3_6f48b29_arm64.tar
-    R="podman run --rm --security-opt label=disable -v /cvmfs:/cvmfs:ro -v /scratch/t/scratch:/scratch -v /scratch/t/out:/out"
-    I=localhost/multidet-run3:6f48b29-arm64
-    mkdir -p /scratch/t/scratch /scratch/t/out
-    # 3. generator only, a minute: does the ARM build of Pythia give the x86_64 events?
-    $R -e JOB_STEPS=gen -e MULTIDET_SITE=cdn -e KEEP_LOGS=1 $I ttbar_13p6TeV 150000 200 /out/gen/ttbar_13p6TeV/seed150000 min 1
-    # 4. full seed on the x86_64 run's generated events (identical input to both architectures)
-    $R -v $PWD/x86:/x86:ro -e GEN_INPUT_DIR=/x86/ttbar_13p6TeV -e MULTIDET_SITE=cdn -e MULTIDET_CPUS=8 -e KEEP_LOGS=1 \
-       $I ttbar_13p6TeV 150000 200 /out/same_events/ttbar_13p6TeV/seed150000 std 0
-    # 5. full seed with the ARM host's own generator (how a production would run)
-    $R -e MULTIDET_SITE=cdn -e MULTIDET_CPUS=8 -e KEEP_LOGS=1 -e KEEP_HEPMC2=1 \
-       $I ttbar_13p6TeV 150000 200 /out/own_gen/ttbar_13p6TeV/seed150000 std 1
-    # 6. copy /scratch/t/out back to NERSC and compare with the x86_64 seed
-    scripts/compare_seeds.sh <x86 seed dir> <arm seed dir> --label-a x86 --label-b arm --json arm_vs_x86.json
+| `gen` | `JOB_STEPS=gen`: Pythia on this host. Are the events the x86_64 ones? |
+| `same_events` | The full chain on the reference's generated events (`GEN_INPUT_DIR`): identical input to both architectures |
+| `own_gen` | The full chain with this host's own generator: how a production would run |
+| `compare` | `scripts/compare_seeds.sh` of the two full seeds against `reference/x86_64`, run through the image |
 
 **What to look for.**
 
 1. The first line of each run names the aarch64 pins:
    `host aarch64: pins aarch64: LCG_110/aarch64-el9-gcc14-opt, Athena 25.0.72, CMSSW_14_0_21/el9_aarch64_gcc12`.
    If the preflight stops instead, its message says what is missing (a CVMFS repository, or user namespaces).
-2. Step 3: the two checksums, against the x86_64 ones (`30abdcd2...`, `524e0c8c...` for this seed and 200 events).
-   Equal: the generator is architecture-independent and step 4 adds nothing over step 5. Different: expected to be
-   possible, because compilers contract floating-point operations differently on ARM; step 4 then gives the
-   like-for-like comparison of the detector chains, and step 5 can only be compared statistically.
-3. Steps 4 and 5: exit code 0; `atlas.log` names platform `aarch64-el9-gcc15-opt`, `cms.log` names
+2. `gen`: the script prints whether the generated events are identical to the reference's (`30abdcd2...`,
+   `524e0c8c...`). Identical: the generator is architecture-independent and `same_events` adds nothing over
+   `own_gen`. Different: expected to be possible, because compilers contract floating-point operations differently
+   on ARM; `same_events` then gives the like-for-like comparison of the detector chains, and `own_gen` can only be
+   compared statistically.
+3. `same_events` and `own_gen`: exit code 0; `atlas.log` names platform `aarch64-el9-gcc15-opt`, `cms.log` names
    `CMSSW_14_0_21 (el9_aarch64_gcc12)`; 200 events in `DAOD_PHYSLITE` and in `step4_nano.root`.
-4. Step 6 on the step 4 output: `compare_seeds` against the x86_64 seed. Simulation on another architecture is not
-   expected to be identical event by event. The measure is the list of flagged branches (paired |z| > 5): compare it
-   with the same list for x86_64 against x86_64 in Section 4, which is the chain's own run-to-run level.
+4. `compare`, for `same_events`: simulation on another architecture is not expected to be identical event by event.
+   The measure is the list of flagged branches (paired |z| > 5): compare it with the same list for x86_64 against
+   x86_64 in Section 4 (`reference/x86_64/comparisons`), which is the chain's own run-to-run level.
 5. The step times, against the x86_64 column of Section 4: with the instance price they give the cost per event.
 
 **Not covered by this test:** other cards (particle guns, minimum bias), more than one job per host, AWS Batch, and
@@ -228,7 +227,8 @@ output storage. A CVMFS-free image (the releases copied into the image with `cvm
 ## 6. Open items
 
 1. The ARM acceptance test of Section 5, when an ARM host exists.
-2. `containers/aws/host-setup.sh` has never run; neither has rootless podman with a CernVM-FS bind on EC2.
+2. `containers/aws/host-setup.sh` has never run; neither has rootless podman with a CernVM-FS bind on EC2, nor a
+   native build of the image on an ARM host (the arm64 image was cross-built on NERSC).
 3. Whether a production needs the CVMFS-free image depends on the target platform.
 4. The CMS chain seeds `g4SimHits` and `VtxSmeared` per seed (both in step 1) but not the digitisation streams of
    step 2, which keep the CMSSW defaults in every seed. This is as in `multidetector-dataset` at the imported commit
