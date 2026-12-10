@@ -4,7 +4,8 @@ Run it with scripts/qa.sh (python3 with uproot, awkward, numpy, matplotlib from 
 
 QA and timing of ONE run (the layout of run_all.sh / of a delivery: gen/, atlas/, cms/, atlas.log, cms.log). condor/job.sh calls it
 after the chain, for every run, and delivers its products:
-  <out>/timing.json         flat {key: value}, described below           (<out> defaults to the run dir)
+  <out>/timing.json         flat {key: value}, described below           (<out> defaults to the run dir; without --out an
+                            existing <run dir>/timing.json is not overwritten, exit status 2: a delivery keeps the job's numbers)
   <out>/qa/*.png            physics plots, ATLAS DAOD_PHYSLITE and CMS NanoAOD, and timing.png
   <out>/qa/checks.json      [{name, passed, value, expectation}]; the exit status is 1 if any check failed, 0 otherwise
 The step logs are read with the parsers of scripts/steplogs.py (also used by compare_seeds.py).
@@ -334,7 +335,10 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("run"); p.add_argument("--out"); p.add_argument("--requested", type=int); p.add_argument("--process")
     p.add_argument("--rc", type=int); p.add_argument("--concurrency"); p.add_argument("--cpus-used", type=int); p.add_argument("--job-wall", type=float)
     p.add_argument("--allow-missing-timing", action="store_true"); p.add_argument("--steps", default="gen atlas cms"); a = p.parse_args()
-    run = a.run.rstrip("/"); out = (a.out or run).rstrip("/"); os.makedirs(f"{out}/qa", exist_ok=True)
+    run = a.run.rstrip("/"); out = (a.out or run).rstrip("/")
+    if a.out is None and os.path.isfile(f"{run}/timing.json"):   # a delivery: its timing.json was made in the job, from logs that are not delivered
+        print(f"[qa] {run}/timing.json exists and is kept (written by the job, on the machine that ran it); give --out DIR to redo the QA elsewhere"); return 2
+    os.makedirs(f"{out}/qa", exist_ok=True)
     exps = [e for e in ("atlas", "cms") if e in a.steps.split()]   # a partial chain (condor/job.sh JOB_STEPS) is checked for the experiments it ran
     checks = []
     def check(name, passed, value, expectation): checks.append({"name": name, "passed": bool(passed), "value": value, "expectation": expectation})
@@ -432,7 +436,7 @@ def main():
                 v = t.get(f"{key}.{f}")
                 if v is None or v < 0: bad_t.append(f"{key}.{f}={v}")
     for f in ("job_wall_s",):
-        if not t.get(f): bad_t.append(f"{f}={t.get(f)}")
+        if t.get(f) is None: bad_t.append(f"{f}={t.get(f)}")   # 0 is a value: a generator-only job on replayed events takes under a second
     check("timing_complete", a.allow_missing_timing or not bad_t, {"missing_or_not_positive": bad_t[:40], "n": len(bad_t), "relaxed": a.allow_missing_timing},
           "every timing field present and positive (loop and start-up >= 0)" + ("; RELAXED by --allow-missing-timing" if a.allow_missing_timing else ""))
 
