@@ -336,7 +336,15 @@ def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
         x = [m[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]; y = [v[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]
         ax.plot(x, y, "o-", color=c, label=n)
     ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("reconstructed primary vertices"); ax.legend(); fig.tight_layout()
-    f = f"{out}/qa/pileup_vertices_vs_mu.png"; fig.savefig(f, dpi=110); plt.close(fig); return f
+    f = f"{out}/qa/pileup_vertices_vs_mu.png"; fig.savefig(f, dpi=110); plt.close(fig)
+    tab = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pileup", "cms_pileup_scenario.json")   # the table the CMS mixer draws mu from
+    if mu_c is not None and len(mu_c) > 1 and np.max(mu_c) > 1.5 and os.path.exists(tab):
+        s = json.load(open(tab)); m = np.asarray(mu_c, float); b = np.arange(0, 101, 5); fig, ax = plt.subplots(figsize=(6, 4.5))
+        ax.hist(m, bins=b, histtype="step", color="#d62728", label=f"CMS Pileup_nTrueInt, {len(m)} events: mean {m.mean():.1f} +- {m.std(ddof=1) / np.sqrt(len(m)):.1f}")
+        ax.step(b[:-1], len(m) * np.add.reduceat(np.asarray(s["probValue"]), b[:-1]), where="post", color="k", lw=0.8, label=f"expected, {s['scenario']}: mean {s['expected_mean_nTrueInt']:.1f}")
+        ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("events / 5"); ax.set_ylim(0, 1.3 * ax.get_ylim()[1]); ax.legend(fontsize=7); fig.tight_layout()
+        fig.savefig(f"{out}/qa/pileup_mu_cms.png", dpi=110); plt.close(fig)
+    return f
 
 
 # ---------------------------------------------------------------- main
