@@ -23,6 +23,12 @@
 #     CMS     run 1, luminosity block <seed>, event number FIRST .. FIRST+nevents-1
 # The pool event with number E is event E - <seed>*10000 of the generator job with seed E / 10000, in both detectors.
 # Limits, checked here: nevents <= 10000; <seed> <= 214747, which keeps event numbers below 2^31 (HepMC event numbers are int).
+# Random numbers of the CMS simulation: the engines of stream i of a cmsRun job are seeded <configured seed> + i, so two pool
+# jobs with consecutive seeds would share engine seeds on all but one stream and repeat primary-vertex positions (seen: 164
+# of 250 events of two such files). A pool job therefore sets CMS_SIM_SEED_OFFSET=1 (cms/run_cms.sh): the seeds become
+# (threads + 1) * <seed> + i, different for every (seed, stream) at a given number of threads; any two different pool seeds
+# are then safe, consecutive included.
+# Checked here: the step-1 configuration holds the offset. (The signal chain without pileup is not changed by this.)
 # After the run the identities are read back from the pool files and compared with the above (pileup/pool_ids.py): the job
 # fails if a pool file does not hold exactly these events.
 set -eo pipefail
@@ -44,7 +50,10 @@ echo "[pool] card=${CARD} seed=${SEED} nevents=${NEV} detectors='${DETS}' events
 export MULTIDET_PILEUP=0   # a pool job mixes nothing and needs no pool, whatever the caller's environment says
 export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
 export CMS_STOP_AFTER=sim CMS_FIRST_LUMI="${SEED}" CMS_FIRST_EVENT="${FIRST}"
+export CMS_SIM_SEED_OFFSET=1   # CMS random engines: no seed shared between pool jobs, whatever their seeds (see the header)
 STEPS="${STEPS}" "${REPO}/run_all.sh" "${CARD}" "${SEED}" "${NEV}" "${OUT}"
+[[ " ${DETS} " != *" cms "* ]] || grep -q 'RandomNumberGeneratorService\.eventSeedOffset = ' "${OUT}/cms/step1_gensim_cfg.py" \
+  || { echo "[pool] ${OUT}/cms/step1_gensim_cfg.py has no eventSeedOffset: this pool file may repeat the vertex positions of the neighbouring seeds"; exit 1; }
 
 # Read the identities back (python3 with ROOT from the pinned LCG view: natively on an EL9 host, else in the EL9 image, as
 # scripts/qa.sh does) and compare with what was asked for.

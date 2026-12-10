@@ -98,6 +98,17 @@ if [ "${MULTIDET_PILEUP}" = 1 ]; then
   SEED_OFFSET="; ${SEED_OFFSET}"   # as appended to the --customise_commands of step 1
   echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(echo "${POOL_FILES}" | tr ',' '\n' | wc -l) pool file(s) in ${POOL_DIR}, eventSeedOffset $(( CMS_NTHREADS * SEED ))"
 fi
+# Pool knob (NOT physics; set by pileup/build_pool.sh). CMS_SIM_SEED_OFFSET=1: step 1 gets the eventSeedOffset described above
+# (CMS_NTHREADS x SEED) and nothing else changes; no mixing. Without it the engines of stream i are seeded SEED + i, so stream i
+# of job S and stream i-1 of job S+1 draw the same primary-vertex positions (two 250-event pool files of consecutive seeds had
+# 164 positions in common). Empty (default): nothing is added. MULTIDET_PILEUP=1 sets the same offset itself, on steps 1 to 3.
+CMS_SIM_SEED_OFFSET="${CMS_SIM_SEED_OFFSET:-}"
+case "${CMS_SIM_SEED_OFFSET}" in ""|1) ;; *) echo "[cms] CMS_SIM_SEED_OFFSET='${CMS_SIM_SEED_OFFSET}': empty or 1"; exit 1;; esac
+if [ "${CMS_SIM_SEED_OFFSET}" = 1 ] && [ -z "${SEED_OFFSET}" ]; then
+  [ $(( (CMS_NTHREADS + 1) * SEED + CMS_NTHREADS )) -le 900000000 ] || { echo "[cms] CMS_SIM_SEED_OFFSET=1: seed ${SEED} with ${CMS_NTHREADS} streams gives engine seeds above 900,000,000 (they would wrap)"; exit 1; }
+  SEED_OFFSET="; process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( CMS_NTHREADS * SEED )))"
+  echo "[cms] CMS_SIM_SEED_OFFSET=1: eventSeedOffset $(( CMS_NTHREADS * SEED )) on step 1"
+fi
 
 cat > "${OUT}/cms_chain.sh" <<INNER
 #!/bin/bash
