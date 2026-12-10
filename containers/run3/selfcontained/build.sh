@@ -1,0 +1,206 @@
+#!/bin/bash
+# build.sh (stages S4 and S8): build the self-contained Run 3 image on this node from the lists of mklist.py.
+#
+#   containers/run3/selfcontained/build.sh --dry-run -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
+#   containers/run3/selfcontained/build.sh -n lxplus988 -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
+#
+#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build holds ~36 GB in the
+#               podman store of that node (design 5: lxplus988 /tmp has 50 GB, check it), so name it and run it in tmux
+#   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt)
+#   -c CONDDIR  output of conditions.sh: copied to /opt/multidet/conditions in the image; a subdirectory cvmfs/ in it (the
+#               POOL payload files at their /cvmfs/atlas-condb.cern.ch/... paths, i.e. cvmfs/atlas-condb.cern.ch/...) goes to /cvmfs
+#   -C COMMIT   repository commit to put in the image (default HEAD); its config/versions.env gives ATLAS_CONTAINER, its
+#               gen/build.sh, cms/build.sh and containers/run3/entrypoint.sh are the ones run and installed (they must carry
+#               the native path: MULTIDET_NATIVE, GEN_BIN, CMS_WORK_AREA)
+#   -w WORKDIR  default /tmp/$USER/ocx-build (repository checkout, scripts, logs; the image store is podman's own)
+#   -o OUT      the `save` stage writes `podman save | zstd -T8` there (write to EOS only while the Kerberos ticket is valid)
+#   --dry-run   print every command, the scripts run in the containers and the list sizes; read nothing under /cvmfs (one stat of
+#               the rootfs path), create no image, no file
+#   stages      base prebuilt layers final save   (default: all but save, plus save when -o is given). Each stage is skipped
+#               when its product exists (podman image / the output file), so a failed run is restarted by running it again.
+#
+# Images: multidet-base:alma9-<date>-<arch> (the pinned ATLAS AlmaLinux 9 rootfs), multidet-stage:{prebuilt,<layer>}-<arch>,
+# final multidet-run3:<commit, 7>-sc-<arch>. <arch> is amd64 or arm64 as in containers/run3/build.sh.
+# Which commands are podman only: `podman import`, `podman commit --format docker --change`, `podman save --format docker-archive`
+# and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
+# podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
+# multidet-run3:<tag> <process> <seed> <n> <final dir> ...` and `zstd -dc OUT | docker load`.
+#
+# Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
+# and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage and in `prebuilt` (the
+# compilers and releases are read from the host's /cvmfs). Do not run it before the user has confirmed the copy scope.
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+DRY=0; NODE=""; W="/tmp/${USER:-$(id -un)}/ocx-build"; LISTS=""; COND=""; COMMIT=HEAD; OUT=""; STAGES=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift;;
+    -n) NODE="$2"; shift 2;; -w) W="$2"; shift 2;; -l) LISTS="$2"; shift 2;; -c) COND="$2"; shift 2;;
+    -C) COMMIT="$2"; shift 2;; -o) OUT="$2"; shift 2;;
+    -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;;
+    base|prebuilt|layers|final|save) STAGES+=("$1"); shift;;
+    *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2;;
+  esac
+done
+[ -n "${LISTS}" ] && [ -n "${COND}" ] || { echo "build.sh: -l LISTDIR and -c CONDDIR are required (see --help)" >&2; exit 2; }
+[ ${#STAGES[@]} -gt 0 ] || { STAGES=(base prebuilt layers final); [ -z "${OUT}" ] || STAGES+=(save); }
+has_stage() { local s; for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
+[ -s "${LISTS}/layers.txt" ] || { echo "build.sh: ${LISTS}/layers.txt missing: run mklist.py first" >&2; exit 2; }
+LAYERS=(); while IFS= read -r l; do [ -n "$l" ] && LAYERS+=("$l"); done < "${LISTS}/layers.txt"
+LARCH="$(tr -d '\n' < "${LISTS}/arch.txt")"
+[ "${LARCH}" = "$(uname -m)" ] || { echo "build.sh: lists are for ${LARCH}, this node is $(uname -m): build each architecture on its own node" >&2; exit 2; }
+case "${LARCH}" in x86_64) ARCH=amd64;; aarch64) ARCH=arm64;; *) echo "build.sh: architecture ${LARCH}" >&2; exit 2;; esac
+if [ "${DRY}" = 0 ]; then
+  [ -n "${NODE}" ] || { echo "build.sh: name the node with -n (it must be this one: $(hostname -s))" >&2; exit 2; }
+  [ "$(hostname -s)" = "${NODE}" ] || { echo "build.sh: this is $(hostname -s), not ${NODE}" >&2; exit 2; }
+elif [ -n "${NODE}" ] && [ "$(hostname -s)" != "${NODE}" ]; then echo "# (dry run: this is $(hostname -s), not ${NODE}; a real run would stop)"; fi
+COMMIT="$(git -C "${REPO}" rev-parse --verify "${COMMIT}^{commit}")"; C7="${COMMIT:0:7}"
+VERS="$(git -C "${REPO}" show "${COMMIT}:config/versions.env")"
+ROOTFS="$(env -u ATLAS_CONTAINER bash -c "${VERS}"$'\n''echo "${ATLAS_CONTAINER}"')"
+ALMA_DATE="$(sed -n 's/.*almalinux9-\([0-9]\{8\}\).*/\1/p' <<< "${ROOTFS}" | head -1)"
+BASE_TAG="multidet-base:alma9-${ALMA_DATE}-${ARCH}"
+PRE_TAG="multidet-stage:prebuilt-${ARCH}"
+FINAL_TAG="multidet-run3:${C7}-sc-${ARCH}"
+GEN_BIN=/opt/multidet/gen/gen_hepmc; CMS_WORK_AREA=/opt/multidet/cmswork
+PODMAN="${PODMAN:-podman}"
+
+say() { echo "# $*"; }
+doit() {   # print the command; run it unless --dry-run (bash -o pipefail -c, so a pipeline fails with its first failing part)
+  echo "+ $1"; [ "${DRY}" = 1 ] || bash -o pipefail -c "$1"
+}
+have_image() { "${PODMAN}" image exists "$1" 2>/dev/null; }
+tag_exists() { if [ "${DRY}" = 1 ] && ! command -v "${PODMAN}" >/dev/null 2>&1; then return 1; fi; have_image "$1"; }
+
+# ---- sizes of the lists and the free-space check ----------------------------------------------------------------------
+say "commit ${COMMIT} (${C7}); arch ${LARCH}/${ARCH}; rootfs ${ROOTFS}"
+say "lists in ${LISTS} (mklist.py summary follows)"; sed 's/^/#   /' "${LISTS}/summary.txt" 2>/dev/null || true
+for l in "${LAYERS[@]}"; do
+  nl=0; [ -f "${LISTS}/${l}.list" ] && nl=$(wc -l < "${LISTS}/${l}.list")
+  nw=$(awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_whole.txt" | wc -l); ns=$(awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_siblings.txt" | wc -l)
+  say "layer ${l}: ${nl} list entries, ${nw} whole directories, ${ns} sibling directories"
+done
+LISTED=$(sed -n 's/^TOTAL_BYTES //p' "${LISTS}/summary.txt" | tail -1); LISTED="${LISTED:-0}"
+COND_B=$(du -sb "${COND}" 2>/dev/null | cut -f1 || true); COND_B="${COND_B:-0}"
+NEED=$(( LISTED + COND_B + 3000000000 + 6000000000 + 3000000000 ))     # lists + conditions + rootfs 3 + unknown-size dirs 3 + commit/prebuilt slack 6 (GB)
+free_of() { df -B1 --output=avail "$1" 2>/dev/null | tail -1 | tr -d ' '; }
+GRAPH="$("${PODMAN}" info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo "${W}")"
+say "space: need about $((NEED / 1000000000)) GB in the podman store ${GRAPH} (lists ${LISTED} B + conditions ${COND_B} B + 12 GB slack)"
+FREE="$(free_of "${GRAPH}")"; FREE="${FREE:-0}"
+if [ "${FREE}" -lt "${NEED}" ]; then
+  say "NOT ENOUGH SPACE: $((FREE / 1000000000)) GB free in ${GRAPH}, $((NEED / 1000000000)) GB needed. Use another node (check its /tmp first) or free space."
+  [ "${DRY}" = 1 ] && say "(dry run: a real run would stop here)" || exit 3
+else say "free in ${GRAPH}: $((FREE / 1000000000)) GB: enough"; fi
+
+# ---- the scripts that run in the containers ---------------------------------------------------------------------------
+layer_script() { cat <<'EOS'
+#!/bin/bash
+# runs in the container: copy one layer from the host's /cvmfs (bound at /cvmfs-src, read-only) to /cvmfs
+set -euo pipefail
+L="$1"; mkdir -p /cvmfs
+EX=(); if [ -s /lists/excludes.txt ]; then sed 's|^/cvmfs/||; s|$|*|' /lists/excludes.txt > /tmp/excl.txt; EX=(--exclude-from=/tmp/excl.txt); fi
+put() { tar -C /cvmfs-src "${EX[@]}" "$@" -cf - -T - | tar -C /cvmfs -xpf - --no-same-owner; }   # names on stdin
+# 1. the explicit list: files, symlinks (as links) and directories (without content)
+[ -s "/lists/${L}.list" ] && sed 's|^/cvmfs/||' "/lists/${L}.list" | put --no-recursion
+# 2. directories taken whole (recursive)
+awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' /lists/dirs_whole.txt | sed 's|^/cvmfs/||' > /tmp/whole.txt
+[ -s /tmp/whole.txt ] && put < /tmp/whole.txt
+# 3. directories of which the direct children are wanted: the directory and its non-directory entries
+awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' /lists/dirs_siblings.txt | sed 's|^/cvmfs/||' > /tmp/sib.txt
+if [ -s /tmp/sib.txt ]; then
+  while IFS= read -r d; do echo "$d"; find "/cvmfs-src/$d" -maxdepth 1 ! -type d -printf "$d/%f\n"; done < /tmp/sib.txt | put --no-recursion
+fi
+echo "layer ${L} done: $(du -sb /cvmfs 2>/dev/null | cut -f1) bytes under /cvmfs"
+EOS
+}
+prebuilt_script() { cat <<'EOS'
+#!/bin/bash
+# runs in the container of the base image, the host's /cvmfs bound read-only at /cvmfs, the repository at /src
+set -euo pipefail
+mkdir -p /opt/multidet/gen /opt/multidet/cmswork
+cd /src
+bash gen/build.sh                                   # gen/build/gen_hepmc against the pinned LCG view (paths stay /cvmfs/...)
+cp gen/build/gen_hepmc /opt/multidet/gen/gen_hepmc
+MULTIDET_NATIVE=1 CMS_WORK_AREA=/opt/multidet/cmswork bash cms/build.sh   # scram project + HepMCTools, no apptainer
+ls -l /opt/multidet/gen/gen_hepmc /opt/multidet/cmswork
+EOS
+}
+final_script() { cat <<'EOS'
+#!/bin/bash
+# runs in the container: repository tarball, entry point, conditions (the same layout as containers/run3/Containerfile)
+set -euo pipefail
+mkdir -p /opt/multidet/bin /opt/multidet/conditions /scratch /cvmfs; chmod 1777 /scratch
+cp /ctx/repo.tar.gz /ctx/IMAGE_INFO /opt/multidet/; cp /ctx/entrypoint.sh /opt/multidet/bin/multidet-run3
+chmod 0755 /opt/multidet/bin/multidet-run3; chmod 0644 /opt/multidet/repo.tar.gz /opt/multidet/IMAGE_INFO
+rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /opt/multidet/RPMS || true
+( cd /cond && tar --exclude=./cvmfs -cf - . ) | tar -C /opt/multidet/conditions -xpf - --no-same-owner
+[ -d /cond/cvmfs ] && ( cd /cond/cvmfs && tar -cf - . ) | tar -C /cvmfs -xpf - --no-same-owner
+true
+EOS
+}
+SCR="${W}/scripts"
+emit_script() {   # <name> <function>: dry run prints it, a real run writes it
+  if [ "${DRY}" = 1 ]; then echo "# --- script ${SCR}/$1 (runs in the container) ---"; "$2" | sed 's/^/#   /'; else mkdir -p "${SCR}"; "$2" > "${SCR}/$1"; fi
+}
+
+# ---- stages -----------------------------------------------------------------------------------------------------------
+if has_stage base; then
+  say "stage base: the pinned rootfs becomes ${BASE_TAG} (reads ${ROOTFS}: 1.97 GB, ~63,000 entries; needs the user's confirmation)"
+  [ -d "${ROOTFS}" ] || { say "rootfs directory ${ROOTFS} not found"; [ "${DRY}" = 1 ] || exit 4; }
+  if tag_exists "${BASE_TAG}"; then say "skip: ${BASE_TAG} exists"
+  else doit "tar -C '${ROOTFS}' --numeric-owner -cf - . | ${PODMAN} import --message 'ATLAS AlmaLinux 9 rootfs ${ALMA_DATE}, imported by selfcontained/build.sh' - ${BASE_TAG}"; fi
+fi
+
+SRC="${W}/src"
+prepare_src() {
+  doit "mkdir -p '${W}' && rm -rf '${SRC}' && git -C '${REPO}' archive --format=tar --prefix=src/ ${COMMIT} | tar xf - -C '${W}'"
+}
+if has_stage prebuilt; then
+  say "stage prebuilt: gen_hepmc (${GEN_BIN}) and the CMSSW work area with HepMCTools (${CMS_WORK_AREA}), built in a container of ${BASE_TAG}"
+  if tag_exists "${PRE_TAG}"; then say "skip: ${PRE_TAG} exists"
+  else
+    prepare_src; emit_script prebuilt.sh prebuilt_script
+    doit "${PODMAN} rm -f ocx-prebuilt >/dev/null 2>&1 || true"
+    doit "${PODMAN} run --name ocx-prebuilt --network none -v /cvmfs:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
+    doit "${PODMAN} commit --format docker --message 'prebuilt gen_hepmc and CMSSW work area' ocx-prebuilt ${PRE_TAG} && ${PODMAN} rm ocx-prebuilt"
+  fi
+fi
+
+PREV="${PRE_TAG}"
+if has_stage layers; then
+  emit_script layer.sh layer_script
+  for l in "${LAYERS[@]}"; do
+    t="multidet-stage:${l}-${ARCH}"
+    say "stage layers: ${l} -> ${t}"
+    if tag_exists "${t}"; then say "skip: ${t} exists"; PREV="${t}"; continue; fi
+    doit "${PODMAN} rm -f ocx-layer >/dev/null 2>&1 || true"
+    doit "${PODMAN} run --name ocx-layer --network none -v /cvmfs:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
+    doit "${PODMAN} commit --format docker --message 'software layer ${l}' ocx-layer ${t} && ${PODMAN} rm ocx-layer"
+    PREV="${t}"
+  done
+else
+  [ ${#LAYERS[@]} -gt 0 ] && PREV="multidet-stage:${LAYERS[${#LAYERS[@]}-1]}-${ARCH}"
+fi
+
+if has_stage final; then
+  say "stage final: conditions from ${COND} and the repository tarball of ${C7} -> ${FINAL_TAG}"
+  if tag_exists "${FINAL_TAG}"; then say "skip: ${FINAL_TAG} exists"
+  else
+    CTX="${W}/ctx"
+    doit "rm -rf '${CTX}' && mkdir -p '${CTX}' && git -C '${REPO}' archive --format=tar --prefix=src/ ${COMMIT} | tar xf - -C '${CTX}'"
+    doit "{ echo 'commit: ${COMMIT}'; echo \"date: \$(date -u +%FT%TZ)\"; echo 'source: git archive ${COMMIT} (containers/run3/selfcontained/build.sh)'; echo 'uncommitted:'; } > '${CTX}/src/PROVENANCE'"
+    doit "( cd '${CTX}/src' && tar czf '${CTX}/repo.tar.gz' --owner=0 --group=0 . ) && cp '${CTX}/src/containers/run3/entrypoint.sh' '${CTX}/entrypoint.sh'"
+    doit "printf 'tag=%s\ncommit=%s\nbuilt=%s\nbase=%s\nplatform=linux/%s\nrecipe=selfcontained/build.sh (layers: ${LAYERS[*]})\n' '${FINAL_TAG}' '${COMMIT}' \"\$(date -u +%FT%TZ)\" '${ROOTFS##*/}' ${ARCH} > '${CTX}/IMAGE_INFO'"
+    emit_script final.sh final_script
+    doit "${PODMAN} rm -f ocx-final >/dev/null 2>&1 || true"
+    doit "${PODMAN} run --name ocx-final --network none -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
+    doit "${PODMAN} commit --format docker --message 'conditions, repository ${C7}' --change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]' ocx-final ${FINAL_TAG} && ${PODMAN} rm ocx-final"
+  fi
+fi
+
+if has_stage save; then
+  [ -n "${OUT}" ] || { echo "build.sh: stage save needs -o OUT" >&2; exit 2; }
+  say "stage save: ${FINAL_TAG} -> ${OUT} (docker-archive, zstd; load with: zstd -dc ${OUT##*/} | docker load)"
+  if [ -s "${OUT}" ]; then say "skip: ${OUT} exists"
+  else doit "${PODMAN} save --format docker-archive ${FINAL_TAG} | zstd -T8 > '${OUT}.part' && mv '${OUT}.part' '${OUT}'"; fi
+fi
+say "done (${STAGES[*]})$([ "${DRY}" = 1 ] && echo ', dry run: nothing was executed')"
