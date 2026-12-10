@@ -94,6 +94,7 @@ for exp in atlas cms; do
         "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
   cp -f "${OUT}/${exp}"/step2_pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, CMS: which pool events each event was given (cms/run_cms.sh); every keep level
   [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${KEEPDIR}/${exp}/" 2>/dev/null
+  cp -f "${OUT}/${exp}"/pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, ATLAS: the pool events of every signal event (atlas/pileup_record.py); every keep level
   if [ "${KEEP}" = aod ]; then
     a=AOD.pool.root; [ "${exp}" = cms ] && a=step3_reco.root   # CMS: the AODSIM (CMS_WRITE_AODSIM=1 above), not the MiniAOD
     cp -f "${OUT}/${exp}/${a}" "${KEEPDIR}/${exp}/" 2>/dev/null || { echo "[job] keep=aod: no ${exp}/${a}"; [ "${rc}" = 0 ] && rc=1; }

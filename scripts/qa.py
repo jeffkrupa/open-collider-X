@@ -322,6 +322,24 @@ def plots(out, qa_, qc, timing, mach):
         fig.tight_layout(); fig.savefig(f"{out}/qa/timing.png", dpi=110); plt.close(fig)
 
 
+def plot_pileup_mu_atlas(run, out):
+    """ATLAS pileup (atlas/run_atlas.sh with MULTIDET_PILEUP=1): the mu sampled for each event against the slice of the campaign
+    profile that the release assigns to this job number, and the whole profile scaled to the job's number of events. All three
+    come from atlas/pileup_record.root (atlas/pileup_record.py); skipped when that file is not there. Returns the file or None."""
+    rec = f"{run}/atlas/pileup_record.root"
+    if not os.path.isfile(rec): return None
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    f = uproot.open(rec); mu = ak.to_numpy(f["pileup/mu"].array()); j = f["job"].arrays()
+    exp, pmu, pev = (np.asarray(ak.to_numpy(j[k][0]), float) for k in ("expected_mu", "profile_mu", "profile_events"))
+    b = np.arange(0, max(101.0, mu.max() + 2 if len(mu) else 0)); c = 0.5 * (b[1:] + b[:-1]); fig, ax = plt.subplots(figsize=(7, 4.5))
+    if len(pmu): ax.hist(pmu, bins=b, weights=pev * len(mu) / pev.sum(), color="0.8", label=f"campaign profile x {len(mu)}/{int(pev.sum())} (mean {np.average(pmu, weights=pev):.1f})")
+    if len(exp): ax.hist(exp, bins=b, histtype="step", color="#1f77b4", lw=1.5, label=f"this job's slice (mean {exp.mean():.1f})")
+    h = np.histogram(mu, bins=b)[0]; ax.plot(c[h > 0], h[h > 0], "k.", label=f"sampled, {len(mu)} events (mean {mu.mean():.1f})")
+    ax.set_xlabel("mu (averageInteractionsPerCrossing)"); ax.set_ylabel("events per unit of mu"); ax.legend(fontsize=8)
+    ax.set_title(f"ATLAS pileup: seed {int(j['seed'][0])}, checks events/mu/pool = {int(j['check_events'][0])}/{int(j['check_mu'][0])}/{int(j['check_pool'][0])}", fontsize=9)
+    fig.tight_layout(); o = f"{out}/qa/pileup_mu_atlas.png"; fig.savefig(o, dpi=110); plt.close(fig); return o
+
+
 def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
     """HOOK for the pile-up chains. Plots the number of reconstructed vertices against the true/sampled mu
     (ATLAS EventInfo actualInteractionsPerCrossing, CMS Pileup_nTrueInt) when the branches exist and mu is not trivial
@@ -464,6 +482,7 @@ def main():
         mu_a = np.asarray(ak.to_numpy(get(tr["atlas"], A["mu"]))) if "atlas" in tr and has(tr["atlas"], A["mu"]) else None
         mu_c = np.asarray(ak.to_numpy(get(tr["cms"], C["mu"]))) if "cms" in tr and has(tr["cms"], C["mu"]) else None
         plot_pileup(out, mu_a, qa_ and ak.to_numpy(qa_["npv"]), mu_c, qc and ak.to_numpy(qc["npv"]))
+        plot_pileup_mu_atlas(run, out)
     except Exception as e: check("plots", False, str(e)[:200], "qa/physics.png and qa/timing.png written")
 
     json.dump(t, open(f"{out}/timing.json", "w"), indent=1, default=str)

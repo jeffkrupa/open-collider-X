@@ -3,7 +3,7 @@
 #
 #   atlas/run_atlas.sh <events.hepmc3|hepmc2> <outdir> <seed> <nevents>
 #
-# Chain (Athena ${ATHENA_RELEASE}, Run-3 MC23 geometry/conditions, NO pile-up, no trigger):
+# Chain (Athena ${ATHENA_RELEASE}, Run-3 MC23 geometry/conditions, no trigger; NO pile-up unless MULTIDET_PILEUP=1, see below):
 #   HepMC --Gen_tf.py--> EVNT --Sim_tf.py (FullG4MT_QS)--> HITS --Reco_tf.py--> AOD --Derivation_tf.py--> DAOD_PHYSLITE
 #   The single DAOD_PHYSLITE also carries the constituent-level content (particle-flow objects before overlap removal,
 #   full truth, all tracks, topoclusters) added by atlas/python/MultiDetPHYSLITE.py (ATLAS_EXTRA_CONTENT).
@@ -21,7 +21,7 @@ ATLAS_GEOMETRY="${ATLAS_GEOMETRY:-ATLAS-R3S-2021-03-02-00}"
 ATLAS_CONDITIONS="${ATLAS_CONDITIONS:-OFLCOND-MC23-SDR-RUN3-11-02}"
 ATLAS_SIMULATOR="${ATLAS_SIMULATOR:-FullG4MT_QS}"
 ATLAS_SIM_PREINCLUDE="${ATLAS_SIM_PREINCLUDE:-Campaigns.MC23eSimulationMultipleIoV}"
-ATLAS_RECO_PREINCLUDE="${ATLAS_RECO_PREINCLUDE:-Campaigns.MC23eNoPileUp}"
+ATLAS_RECO_PREINCLUDE="${ATLAS_RECO_PREINCLUDE:-$([ "${MULTIDET_PILEUP:-0}" = 1 ] && [ "${ATLAS_STOP_AFTER:-}" != sim ] && echo Campaigns.MC23e || echo Campaigns.MC23eNoPileUp)}"   # MULTIDET_PILEUP: below
 ATLAS_ECM_GEV="${ATLAS_ECM_GEV:-13600}"
 ATLAS_NTHREADS="${ATLAS_NTHREADS:-4}"   # AthenaMT for Sim_tf/Reco_tf; output is identical to 1 thread (verified), sim wall time 2.4x faster
 ATLAS_GEN_JOBCONFIG="${ATLAS_GEN_JOBCONFIG:-999002}"         # atlas/jobconfig/<DSID>: 999002 Pythia processes, 999003 particle gun (run_all.sh picks it for gun_* cards)
@@ -48,6 +48,41 @@ case "${ATLAS_FIRST_EVENT}" in *[!0-9]*|0) echo "[atlas] ATLAS_FIRST_EVENT='${AT
 GEN_FIRST_EVENT=""; [ -z "${ATLAS_FIRST_EVENT}" ] || GEN_FIRST_EVENT=" --firstEvent=${ATLAS_FIRST_EVENT}"
 STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'..': nothing in it is expanded here)
 [ "${ATLAS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[atlas] ATLAS_STOP_AFTER=sim: no Reco_tf, no Derivation_tf"; echo "[atlas] done: $(date)"; ls -la *.pool.root; exit 0'
+# Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default): no pileup; atlas_chain.sh and cmd.* are then
+# byte-identical to those written before the switch existed. MULTIDET_PILEUP=1: the digitisation step of Reco_tf.py overlays
+# minimum-bias events mixed directly from simulated HITS, with the release's MC23e settings (preset Campaigns.MC23e: the 2024
+# pileup profile, mean mu 54.1, 39 bunch crossings from -800 to +150 ns):
+#   MULTIDET_PILEUP_POOL=<dir>  the pool: an output directory of pileup/build_pool.sh (<dir>/atlas/HITS.pool.root) or a directory
+#                               of such directories (<dir>/*/atlas/HITS.pool.root, taken in sorted order). One inclusive pool,
+#                               given as the low-pT minimum-bias input; no separate high-pT sample (number 0).
+#   mu                          --jobNumber <seed> selects the job's slice of the profile; 98.5 is the profile's highest mu.
+#   beam spot                   the digitisation runs as four sub-jobs, one per beam-spot interval of the simulation (--splitConfig,
+#                               same event fractions as the simulation preset from 50 events on); all four use the one pool.
+#   per job                     atlas/python/MultiDetPileup.py (postExec of the digitisation) makes the start position in the
+#                               pool, the random stream of the collisions per crossing and the bunch position depend on <seed>.
+#   record                      pileup_record.root (atlas/pileup_record.py, from the temporary RDO): the pool events of every
+#                               signal event with their bunch crossing, the sampled mu, and the job's expected mu slice.
+#   memory                      Reco_tf.py runs a pileup digitisation as worker PROCESSES (AthenaMP), ATLAS_NTHREADS of them, and
+#                               each holds its own cache of pool events. ATLAS_PILEUP_WORKERS=<n> (default empty = ATLAS_NTHREADS)
+#                               sets the number of digitisation processes; the reconstruction keeps ATLAS_NTHREADS threads.
+# Truth: of the signal event only (--digiSteeringConf StandardSignalOnlyTruth, as the release's MC23 pileup tests).
+# Ignored with ATLAS_STOP_AFTER=sim (no digitisation runs).
+MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_PILEUP_WORKERS:-}"
+case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[atlas] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
+case "${ATLAS_PILEUP_WORKERS}" in *[!0-9]*|0) echo "[atlas] ATLAS_PILEUP_WORKERS='${ATLAS_PILEUP_WORKERS}': empty or a positive integer"; exit 1;; esac
+PU_RECO=""; PU_RECORD=""; PU_POOL=""   # text appended to / after the Reco_tf line of atlas_chain.sh; the pool directory to bind
+if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
+  [ -n "${MULTIDET_PILEUP_POOL}" ] && [ -d "${MULTIDET_PILEUP_POOL}" ] || { echo "[atlas] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=<directory written by pileup/build_pool.sh, or a directory of such directories> (got '${MULTIDET_PILEUP_POOL}')"; exit 1; }
+  PU_POOL="$(cd "${MULTIDET_PILEUP_POOL}" && pwd)"
+  if [ -s "${PU_POOL}/atlas/HITS.pool.root" ]; then PU_FILES="${PU_POOL}/atlas/HITS.pool.root"
+  else PU_FILES="$(printf '%s\n' "${PU_POOL}"/*/atlas/HITS.pool.root | LC_ALL=C sort | tr '\n' ' ')"; PU_FILES="${PU_FILES% }"; fi
+  for f in ${PU_FILES}; do [ -s "$f" ] || { echo "[atlas] MULTIDET_PILEUP_POOL=${PU_POOL}: no atlas/HITS.pool.root and no */atlas/HITS.pool.root in it (paths with blanks are not supported)"; exit 1; }; done
+  PU_RECO=" --inputLowPtMinbiasHitsFile ${PU_FILES} --numberOfLowPtMinBias 98.5 --numberOfHighPtMinBias 0 --jobNumber ${SEED} --skipEvents 0"
+  PU_RECO+=" --splitConfig 'HITtoRDO:Campaigns.BeamspotSplitMC23e' --digiSteeringConf StandardSignalOnlyTruth"
+  PU_RECO+=" --postExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import setup; setup(flags, cfg, seed=${SEED})'"
+  [ -z "${ATLAS_PILEUP_WORKERS}" ] || PU_RECO+=" --athenaopts 'HITtoRDO:--nprocs=${ATLAS_PILEUP_WORKERS}'"
+  PU_RECORD=$'\n'"[ -s pileup_record.root ] || { echo \"[atlas] pileup record (atlas/pileup_record.py), \$(date)\"; python \"${REPO}/atlas/pileup_record.py\" --rdo tmp.RDO* --out pileup_record.root --seed ${SEED} --nevents ${NEV} --hits HITS.pool.root --pool-dir ${PU_POOL} --pool ${PU_FILES} > log.pileup_record 2>&1 || { echo \"[atlas] pileup record FAILED (see ${OUT}/log.pileup_record)\"; tail -20 log.pileup_record; exit 1; }; grep '^\\[pileup_record\\]' log.pileup_record | sed 's/^/[atlas] /'; }"
+fi
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
 # The inner script runs inside the container. It is written to the output dir so the exact
@@ -86,7 +121,7 @@ step() { local name=\$1; shift; echo "[atlas] === \$name: \$(date) ==="; echo "\
 [ -s AOD.pool.root ] || step 3_reco Reco_tf.py --CA --inputHITSFile HITS.pool.root --outputAODFile AOD.pool.root \
       --conditionsTag default:${ATLAS_CONDITIONS} --geometryVersion default:${ATLAS_GEOMETRY} \
       --preInclude "all:${ATLAS_RECO_PREINCLUDE}" --postInclude "all:PyJobTransforms.UseFrontier" \
-      --digiSeedOffset1 ${SEED} --digiSeedOffset2 ${SEED} --maxEvents ${NEV} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )
+      --digiSeedOffset1 ${SEED} --digiSeedOffset2 ${SEED} --maxEvents ${NEV} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )${PU_RECO}${PU_RECORD}
 
 have_all=1; for f in ${ATLAS_DERIV_FORMATS}; do [ -s DAOD_\$f.out.pool.root ] || have_all=0; done
 export PYTHONPATH="${REPO}/atlas/python:\${PYTHONPATH}"; export ATLAS_EXTRA_CONTENT="${ATLAS_EXTRA_CONTENT}"
@@ -101,4 +136,4 @@ INNER
 chmod +x "${OUT}/atlas_chain.sh"
 
 echo "[atlas] container=${ATLAS_CONTAINER} release=Athena,${ATHENA_RELEASE} input=${HEPMC} out=${OUT}"
-el9_exec atlas "${OUT}" "${OUT}/atlas_chain.sh" "${REPO}" "${OUT}"   # apptainer into ATLAS_CONTAINER; MULTIDET_NATIVE=1: directly (scripts/common.sh)
+el9_exec atlas "${OUT}" "${OUT}/atlas_chain.sh" "${REPO}" "${OUT}" ${PU_POOL:+"${PU_POOL}"}   # apptainer into ATLAS_CONTAINER; MULTIDET_NATIVE=1: directly (scripts/common.sh)
