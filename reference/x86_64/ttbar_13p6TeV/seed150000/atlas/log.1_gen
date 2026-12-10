@@ -1,0 +1,86 @@
+PyJobTransforms.main 2026-11-29 12:32:06,132 INFO This is /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Gen_tf.py
+PyJobTransforms.getTransform 2026-11-29 12:32:06,133 INFO Transform arguments ['--ecmEnergy=13600', '--maxEvents=200', '--randomSeed=150000', '--jobConfig=999002', '--inputGeneratorFile=input.events', '--outputEVNTFile=EVNT.pool.root']
+PyJobTransforms.getTransform 2026-11-29 12:32:06,133 INFO Output EVNT file
+PyJobTransforms.transform.parseCmdLineArgs 2026-11-29 12:32:06,136 INFO Transform command line was: '/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Gen_tf.py' '--ecmEnergy=13600' '--maxEvents=200' '--randomSeed=150000' '--jobConfig=999002' '--inputGeneratorFile=input.events' '--outputEVNTFile=EVNT.pool.root'
+PyJobTransforms.transform.execute 2026-11-29 12:32:06,137 INFO Resolving execution graph
+PyJobTransforms.trfGraph.__init__ 2026-11-29 12:32:06,137 INFO Transform graph input data: ['inNULL']; output data ['EVNT']
+PyJobTransforms.transform.execute 2026-11-29 12:32:06,139 INFO Starting to trace execution path
+PyJobTransforms.transform.execute 2026-11-29 12:32:06,139 INFO Execution path found with 1 step(s): generate
+PyJobTransforms.transform.validateInFiles 2026-11-29 12:32:06,139 INFO Validating input files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:32:06,139 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:32:06,139 INFO Stopping legacy (serial) file validation
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:32:06,139 INFO Asetup report: 	AtlasBaseDir=/cvmfs/atlas.cern.ch/repo/sw/software/25.0
+	AtlasProject=Athena
+	AtlasVersion=25.0.72
+	TestArea=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+	Athena_PLATFORM=x86_64-el9-gcc15-opt
+No readable patch area found
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 12:32:06,139 INFO Writing runArgs to file "runargs.generate.py"
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 12:32:06,140 INFO Successfully wrote runargs file runargs.generate.py
+PyJobTransforms.trfEnv.probeTcmallocSettings 2026-11-29 12:32:06,141 INFO Skipping inclusion of tcmalloc
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:32:06,141 INFO Setting athena preloadlibs for substep generate to: $ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:32:06,141 INFO Skipping test for "--drop-and-reload" in this executor
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:32:06,142 INFO Updated script arguments with topoptions: ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.generate.py', 'EvgenJobTransforms/skel.GENtoEVGEN.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:32:06,142 INFO Will execute script as ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.generate.py', 'EvgenJobTransforms/skel.GENtoEVGEN.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:32:06,142 INFO Batch/grid running - command outputs will not be echoed. Logs for generate are in log.generate
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:32:06,142 INFO Now writing wrapper for substep executor generate
+PyJobTransforms.trfExe._writeAthenaWrapper 2026-11-29 12:32:06,145 INFO Valgrind/VTune not engaged
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:32:06,146 INFO Athena will be executed in a subshell via ['./runwrapper.generate.sh']
+PyJobTransforms.preExecute 2026-11-29 12:32:06,553 INFO Using JOBOPTSEARCHPATH = '/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas/999002:/cvmfs/atlas.cern.ch/repo/sw/Generators/MCJobOptions/common:.:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/jobOptions:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/AthenaExternals/25.0.72/InstallArea/x86_64-el9-gcc15-opt/jobOptions:/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas'
+PyJobTransforms.preExecute 2026-11-29 12:32:06,553 INFO Using DATAPATH = '/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas/999002:/cvmfs/atlas.cern.ch/repo/sw/Generators/MCJobOptions/common/MadGraphControl/dat/:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/data:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/share:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/AthenaExternals/25.0.72/InstallArea/x86_64-el9-gcc15-opt/share:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/AthenaExternals/25.0.72/InstallArea/x86_64-el9-gcc15-opt/data:/sw/DbData:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/atlas/offline/ReleaseData/v20:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/atlas/offline/ReleaseData/v20/testfile:/cvmfs/atlas.cern.ch/repo/sw/software/25.0/atlas/offline/external/TwissFiles/v003:/cvmfs/atlas-nightlies.cern.ch/repo/data/data-art'
+PyJobTransforms.trfExe.execute 2026-11-29 12:32:06,554 INFO Starting execution of generate (['./runwrapper.generate.sh'])
+PyJobTransforms.trfExe.execute 2026-11-29 12:38:46,469 INFO generate executor returns 0
+PyJobTransforms.trfExe.validate 2026-11-29 12:38:47,471 INFO Executor generate validated successfully (return code 0)
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 12:38:47,472 INFO Metadata generator called to obtain nentries for ('EVNT.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['EVNT.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfExe.validate 2026-11-29 12:38:51,006 INFO Event counting for substep generate passed
+PyJobTransforms.trfExe.validate 2026-11-29 12:38:51,006 INFO Analysing memory monitor output file prmon.full.generate for possible memory leak
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 12:38:51,007 INFO removing tails from the memory monitor data; 20% from each side
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 12:38:51,007 INFO fitting pss vs Time
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 12:38:51,007 INFO slope of the fitted line: 33.04 KB/s (using 9 data points, chi2=43.65)
+PyJobTransforms.trfExe.validate 2026-11-29 12:38:51,012 INFO Scanning logfile log.generate for errors in substep None
+PyJobTransforms.trfExe.validate 2026-11-29 12:38:51,187 INFO Executor generate has validated successfully
+PyJobTransforms.transform.validateOutFiles 2026-11-29 12:38:51,187 INFO Validating output files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,187 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,187 INFO Validating data type EVNT...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,187 INFO Validating file EVNT.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,187 INFO EVNT.pool.root: Testing corruption...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 12:38:51,187 INFO Metadata generator called to obtain integrity for ('EVNT.pool.root',)
+Py:PyJobTransforms.trfValidateRootFile    INFO Checking file EVNT.pool.root ...
+Py:PyJobTransforms.trfValidateRootFile    INFO Setting the number of implicit ROOT threads to 4
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['EVNT.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+Py:PyJobTransforms.trfValidateRootFile    INFO File EVNT.pool.root looks ok.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO Corruption test passed.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO EVNT.pool.root: Testing event count...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO EVNT.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO Guid is CF00BA90-EBF1-11F1-9A7B-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:51,527 INFO Stopping legacy (serial) file validation
+PyJobTransforms.main 2026-11-29 12:38:54,783 INFO /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Gen_tf.py stopped at Sun Nov 29 12:38:54 2026, trf exit code 0
+	Command being timed: "Gen_tf.py --ecmEnergy=13600 --maxEvents=200 --randomSeed=150000 --jobConfig=999002 --inputGeneratorFile=input.events --outputEVNTFile=EVNT.pool.root"
+	User time (seconds): 18.83
+	System time (seconds): 11.53
+	Percent of CPU this job got: 7%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 6:50.83
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1427972
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 11655
+	Minor (reclaiming a frame) page faults: 391483
+	Voluntary context switches: 516675
+	Involuntary context switches: 36064
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 22488
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

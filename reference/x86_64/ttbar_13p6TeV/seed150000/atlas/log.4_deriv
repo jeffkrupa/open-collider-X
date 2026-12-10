@@ -1,0 +1,214 @@
+PyJobTransforms.<module> 2026-11-29 13:56:32,125 INFO logging set in /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Derivation_tf.py
+PyJobTransforms.main 2026-11-29 13:56:32,126 INFO This is /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Derivation_tf.py
+PyJobTransforms.transform.parseCmdLineArgs 2026-11-29 13:56:32,227 INFO Transform command line was: '/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Derivation_tf.py' '--CA' '--inputAODFile' 'AOD.pool.root' '--outputDAODFile' 'out.pool.root' '--formats' 'PHYSLITE' '--maxEvents' '200' '--postInclude' 'default:MultiDetPHYSLITE.AddMultiDetContent'
+PyJobTransforms.transform.execute 2026-11-29 13:56:32,228 INFO Resolving execution graph
+PyJobTransforms.trfGraph.__init__ 2026-11-29 13:56:32,228 INFO Transform graph input data: ['AOD']; output data ['DAOD']
+PyJobTransforms.transform.execute 2026-11-29 13:56:32,228 INFO Starting to trace execution path
+PyJobTransforms.transform.execute 2026-11-29 13:56:32,229 INFO Execution path found with 1 step(s): Derivation
+PyJobTransforms.transform.validateInFiles 2026-11-29 13:56:32,229 INFO Validating input files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:32,229 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:32,229 INFO Validating data type AOD...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:32,229 INFO Validating file AOD.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:32,229 INFO AOD.pool.root: Testing event count...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:56:32,229 INFO Metadata generator called to obtain nentries for ('AOD.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['AOD.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:36,197 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:36,197 INFO AOD.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:36,197 INFO Guid is 8D951EB0-EBFC-11F1-ABF7-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:36,197 INFO Stopping legacy (serial) file validation
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Adding reduction output type DAOD_PHYSLITE
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Data dictionary is now: {'AOD': ['AOD.pool.root'], 'DAOD_PHYSLITE': ['DAOD_PHYSLITE.out.pool.root']}
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Input/Output: {'AOD'}/{'DAOD_PHYSLITE'}
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Data dictionary is now: {'AOD': ['AOD.pool.root'], 'DAOD_PHYSLITE': ['DAOD_PHYSLITE.out.pool.root']}
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Input/Output: {'AOD'}/{'DAOD_PHYSLITE'}
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,197 INFO Asetup report: 	AtlasBaseDir=/cvmfs/atlas.cern.ch/repo/sw/software/25.0
+	AtlasProject=Athena
+	AtlasVersion=25.0.72
+	TestArea=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+	Athena_PLATFORM=x86_64-el9-gcc15-opt
+No readable patch area found
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:56:36,197 INFO Writing runArgs to file "runargs.Derivation.py"
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:56:36,199 INFO Successfully wrote runargs file runargs.Derivation.py
+PyJobTransforms.trfEnv.probeTcmallocSettings 2026-11-29 13:56:36,200 INFO Skipping inclusion of tcmalloc
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:56:36,200 INFO Setting athena preloadlibs for substep Derivation to: $ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:56:36,200 INFO Skipping test for "--drop-and-reload" in this executor
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:56:36,200 INFO Updated script arguments with topoptions: ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.Derivation.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,200 INFO Will execute script as ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.Derivation.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,200 INFO Batch/grid running - command outputs will not be echoed. Logs for Derivation are in log.Derivation
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,201 INFO Now writing wrapper for substep executor Derivation
+PyJobTransforms.trfExe._writeAthenaWrapper 2026-11-29 13:56:36,204 INFO Valgrind/VTune not engaged
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:56:36,204 INFO Athena will be executed in a subshell via ['./runwrapper.Derivation.sh']
+PyJobTransforms.trfExe.execute 2026-11-29 13:56:36,205 INFO Starting execution of Derivation (['./runwrapper.Derivation.sh'])
+PyJobTransforms.trfExe.execute 2026-11-29 14:01:00,451 INFO Derivation executor returns 0
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,453 INFO Executor Derivation validated successfully (return code 0)
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 14:01:01,454 INFO Metadata generator called to obtain nentries for ('DAOD_PHYSLITE.out.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['DAOD_PHYSLITE.out.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.decide 2026-11-29 14:01:01,500 INFO Event count check for AOD to DAOD_PHYSLITE passed: all processed events found (200 output events)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,500 INFO Event counting for substep Derivation passed
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,500 INFO Analysing memory monitor output file prmon.full.Derivation for possible memory leak
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 14:01:01,501 INFO removing tails from the memory monitor data; 20% from each side
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 14:01:01,501 INFO fitting pss vs Time
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 14:01:01,501 INFO slope of the fitted line: 15.65 MB/s (using 7 data points, chi2=641428.51)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,501 WARNING Possible memory leak; abnormally high values in memory monitor parameters (ignore this message if the job has finished successfully)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,505 INFO Scanning logfile log.Derivation for errors in substep DerivationFramework
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING Found WARNINGS in the event loop, as follows:
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING PixelDetectorManager Cannot set AlignableTransform for identifier  [2.1.-4.0.0.0.0.0] at level 1 (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING ToolSvc.PhysCommonTruthCharmTool Found xAODTruthMetaDataContainer empty! Configuring to be NOT Sherpa. (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING ToolSvc.DFCommonMuonsSelector MuonSelectionTool currently supports Loose, Medium, Tight, HighPt, and LowPtEfficiency WPs for Run3; all other WPs can only be used in ExpertDevelopMode mode (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING PFlowIsolationBuilder.egCaloIsolationTool Size of Created Cluster is 0 aka no cells (250 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING PFlowIsolationBuilder.egCaloIsolationTool Could not compute core cell energy for egamma in neflowisol (249 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING THistSvc no stream "ANALYSIS" associated with id: "/ANALYSIS/metadata" (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,681 WARNING CP::TPileupReweighting::GetPrimaryWeight No events expected in channelNumber 0 for periodNumber 470000 with x=0.  Incorrect PRW profile or are you very unlucky??? (200 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "DFCommonJets_eventClean_LooseBadLLP" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2015" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2016" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2016_BjetHLT" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2016_BjetHLT_Tight" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2016_ignore_TOROID_STATUS" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2017_BjetHLT_Normal2017" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2017_JetHLT_Normal2017" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2017_Triggerno17e33prim" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2018_BjetHLT" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2018_Triggerno17e33prim" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2022" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2022_ignore_TRIGLAR" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2023" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2023_ignoreTRIG_JETCTPIN" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2024" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "GRL2025" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HF_Classification" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HF_SimpleClassification" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_HZZ4l_cutflow_passed" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_costh1" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_costh2" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_costhstr" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m12" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m13" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m14" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m23" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m24" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_m34" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Decay_phi1" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_decay_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_decay_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_decay_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_decay_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Higgs_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Njets_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Njets_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage0_Category" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage0_DecayCategory" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Category_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,682 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Category_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_FineIndex_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_FineIndex_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Fine_Category_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Fine_Category_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Fine_FineIndex_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_2_Fine_FineIndex_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Category_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Category_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_FineIndex_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_FineIndex_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Fine_Category_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Fine_Category_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Fine_FineIndex_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_3_Fine_FineIndex_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_Category_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_Category_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_FineIndex_pTjet25" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_Stage1_FineIndex_pTjet30" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_decay_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_decay_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_decay_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_decay_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets25_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets25_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets25_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets25_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets30_eta" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets30_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets30_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_jets30_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_m" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_phi" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_V_pt" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_errorCode" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "HTXS_isZ2vvDecay" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "JetAccessorMap" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "btagging" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "DFCommonGoodMuon" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "barcode" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "id" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "DecayModeVector" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "decay_vertex_x" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "decay_vertex_y" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,683 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "decay_vertex_z" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "eta_invis" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "eta_vis_neutral" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "m_invis" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "m_vis_neutral" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "numCharged" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "numChargedPion" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "numNeutral" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "numNeutralPion" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "phi_invis" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "phi_vis_neutral" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "prod_vertex_x" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "prod_vertex_y" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "prod_vertex_z" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "pt_invis" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING xAOD::AuxSelection Selected dynamic Aux atribute "pt_vis_neutral" not found in the registry (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 WARNING PFlowIsolationB message limit (500) reached for PFlowIsolationBuilder.egCaloIsolationTool. Suppressing further output. (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 14:01:01,684 INFO Executor Derivation has validated successfully
+PyJobTransforms.transform.validateOutFiles 2026-11-29 14:01:01,684 INFO Validating output files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:01,684 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:01,684 INFO Validating data type DAOD_PHYSLITE...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:01,684 INFO Validating file DAOD_PHYSLITE.out.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:01,684 INFO DAOD_PHYSLITE.out.pool.root: Testing corruption...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 14:01:01,684 INFO Metadata generator called to obtain integrity for ('DAOD_PHYSLITE.out.pool.root',)
+Py:PyJobTransforms.trfValidateRootFile    INFO Checking file DAOD_PHYSLITE.out.pool.root ...
+Py:PyJobTransforms.trfValidateRootFile    INFO Setting the number of implicit ROOT threads to 4
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['DAOD_PHYSLITE.out.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+Py:PyJobTransforms.trfValidateRootFile    INFO File DAOD_PHYSLITE.out.pool.root looks ok.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,168 INFO Corruption test passed.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,168 INFO DAOD_PHYSLITE.out.pool.root: Testing event count...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,168 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,168 INFO DAOD_PHYSLITE.out.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,168 INFO Guid is F5A2FB80-EBFC-11F1-932E-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 14:01:02,169 INFO Stopping legacy (serial) file validation
+PyJobTransforms.main 2026-11-29 14:01:05,384 INFO /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Derivation_tf.py stopped at Sun Nov 29 14:01:05 2026, trf exit code 0
+	Command being timed: "Derivation_tf.py --CA --inputAODFile AOD.pool.root --outputDAODFile out.pool.root --formats PHYSLITE --maxEvents 200 --postInclude default:MultiDetPHYSLITE.AddMultiDetContent"
+	User time (seconds): 195.79
+	System time (seconds): 7.98
+	Percent of CPU this job got: 74%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:34.10
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4144164
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1010
+	Minor (reclaiming a frame) page faults: 761095
+	Voluntary context switches: 298728
+	Involuntary context switches: 15758
+	Swaps: 0
+	File system inputs: 24
+	File system outputs: 33448
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

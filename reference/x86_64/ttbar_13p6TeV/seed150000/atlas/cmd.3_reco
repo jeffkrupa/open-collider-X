@@ -1,0 +1,1 @@
+Reco_tf.py --CA --inputHITSFile HITS.pool.root --outputAODFile AOD.pool.root --conditionsTag default:OFLCOND-MC23-SDR-RUN3-11-02 --geometryVersion default:ATLAS-R3S-2021-03-02-00 --preInclude all:Campaigns.MC23eNoPileUp --postInclude all:PyJobTransforms.UseFrontier --digiSeedOffset1 150000 --digiSeedOffset2 150000 --maxEvents 200 --multithreaded True

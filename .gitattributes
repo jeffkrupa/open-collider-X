@@ -1,0 +1,2 @@
+# reference/ is test data for containers/run3/acceptance.sh: not in `git archive`, so not in the job image
+reference export-ignore

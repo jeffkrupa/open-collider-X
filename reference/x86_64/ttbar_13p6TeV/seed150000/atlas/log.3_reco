@@ -1,0 +1,134 @@
+PyJobTransforms.<module> 2026-11-29 13:43:30,588 INFO logging set in /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Reco_tf.py
+PyJobTransforms.main 2026-11-29 13:43:30,861 INFO This is /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Reco_tf.py
+PyJobTransforms.trfArgClasses.add_argument 2026-11-29 13:43:30,884 WARNING Argument group MCOverlay not defined - adding argument to main parser
+PyJobTransforms.transform.parseCmdLineArgs 2026-11-29 13:43:30,884 INFO Transform command line was: '/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Reco_tf.py' '--CA' '--inputHITSFile' 'HITS.pool.root' '--outputAODFile' 'AOD.pool.root' '--conditionsTag' 'default:OFLCOND-MC23-SDR-RUN3-11-02' '--geometryVersion' 'default:ATLAS-R3S-2021-03-02-00' '--preInclude' 'all:Campaigns.MC23eNoPileUp' '--postInclude' 'all:PyJobTransforms.UseFrontier' '--digiSeedOffset1' '150000' '--digiSeedOffset2' '150000' '--maxEvents' '200' '--multithreaded' 'True'
+PyJobTransforms.transform.execute 2026-11-29 13:43:30,885 INFO Resolving execution graph
+PyJobTransforms.trfGraph.__init__ 2026-11-29 13:43:30,885 INFO Transform graph input data: ['HITS']; output data ['AOD']
+PyJobTransforms.transform.execute 2026-11-29 13:43:30,901 INFO Starting to trace execution path
+PyJobTransforms.transform.execute 2026-11-29 13:43:30,902 INFO Execution path found with 2 step(s): HITtoRDO RAWtoALL
+PyJobTransforms.transform.validateInFiles 2026-11-29 13:43:30,902 INFO Validating input files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:30,902 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:30,902 INFO Validating data type HITS...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:30,902 INFO Validating file HITS.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:30,902 INFO HITS.pool.root: Testing event count...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:43:30,902 INFO Metadata generator called to obtain nentries for ('HITS.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['HITS.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:34,979 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:34,979 INFO HITS.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:34,979 INFO Guid is 895FA8BA-EBF2-11F1-8A22-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:34,980 INFO Stopping legacy (serial) file validation
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:43:34,980 INFO Asetup report: 	AtlasBaseDir=/cvmfs/atlas.cern.ch/repo/sw/software/25.0
+	AtlasProject=Athena
+	AtlasVersion=25.0.72
+	TestArea=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+	Athena_PLATFORM=x86_64-el9-gcc15-opt
+No readable patch area found
+PyJobTransforms.trfMTTools.detectAthenaMTThreads 2026-11-29 13:43:34,980 INFO AthenaMT detected from ATHENA_CORE_NUMBER with 4 threads
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:43:34,980 INFO Writing runArgs to file "runargs.HITtoRDO.py"
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:43:34,982 INFO Successfully wrote runargs file runargs.HITtoRDO.py
+PyJobTransforms.trfEnv.probeTcmallocSettings 2026-11-29 13:43:34,982 INFO Skipping inclusion of tcmalloc
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:43:34,983 INFO Setting athena preloadlibs for substep HITtoRDO to: $ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:43:34,983 INFO Skipping test for "--drop-and-reload" in this executor
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:43:34,983 INFO Updated script arguments with topoptions: ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.HITtoRDO.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:43:34,983 INFO Will execute script as ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.HITtoRDO.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:43:34,983 INFO Batch/grid running - command outputs will not be echoed. Logs for HITtoRDO are in log.HITtoRDO
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:43:34,983 INFO Now writing wrapper for substep executor HITtoRDO
+PyJobTransforms.trfExe._writeAthenaWrapper 2026-11-29 13:43:34,986 INFO Valgrind/VTune not engaged
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:43:34,987 INFO Athena will be executed in a subshell via ['./runwrapper.HITtoRDO.sh']
+PyJobTransforms.trfExe.execute 2026-11-29 13:43:34,987 INFO Starting execution of HITtoRDO (['./runwrapper.HITtoRDO.sh'])
+PyJobTransforms.trfExe.execute 2026-11-29 13:51:49,443 INFO HITtoRDO executor returns 0
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,446 INFO Executor HITtoRDO validated successfully (return code 0)
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:51:50,446 INFO Metadata generator called to obtain nentries for ('tmp.RDO',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['tmp.RDO']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.decide 2026-11-29 13:51:50,726 INFO Event count check for HITS to RDO passed: all processed events found (200 output events)
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,726 INFO Event counting for substep HITtoRDO passed
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,726 INFO Analysing memory monitor output file prmon.full.HITtoRDO for possible memory leak
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:51:50,727 INFO removing tails from the memory monitor data; 20% from each side
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:51:50,727 INFO fitting pss vs Time
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:51:50,727 INFO slope of the fitted line: 10.61 MB/s (using 10 data points, chi2=1576232.37)
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,727 WARNING Possible memory leak; abnormally high values in memory monitor parameters (ignore this message if the job has finished successfully)
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,731 INFO Scanning logfile log.HITtoRDO for errors in substep h2r
+PyJobTransforms.trfExe.validate 2026-11-29 13:51:50,828 INFO Executor HITtoRDO has validated successfully
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:51:50,828 INFO Asetup report: 	AtlasBaseDir=/cvmfs/atlas.cern.ch/repo/sw/software/25.0
+	AtlasProject=Athena
+	AtlasVersion=25.0.72
+	TestArea=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+	Athena_PLATFORM=x86_64-el9-gcc15-opt
+No readable patch area found
+PyJobTransforms.trfMTTools.detectAthenaMTThreads 2026-11-29 13:51:50,828 INFO AthenaMT detected from ATHENA_CORE_NUMBER with 4 threads
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:51:50,828 INFO Writing runArgs to file "runargs.RAWtoALL.py"
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 13:51:50,829 INFO Successfully wrote runargs file runargs.RAWtoALL.py
+PyJobTransforms.trfEnv.probeTcmallocSettings 2026-11-29 13:51:50,830 INFO Skipping inclusion of tcmalloc
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:51:50,830 INFO Updating athena --preloadlib option for substep RAWtoALL with: $ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:51:50,830 INFO ignoring "--drop-and-reload" for CA-based transforms, config cleaned up anyway
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 13:51:50,830 INFO Updated script arguments with topoptions: ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libimf.so:$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5', 'runargs.RAWtoALL.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:51:50,830 INFO Will execute script as ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libimf.so:$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5', 'runargs.RAWtoALL.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:51:50,830 INFO Batch/grid running - command outputs will not be echoed. Logs for RAWtoALL are in log.RAWtoALL
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:51:50,831 INFO Now writing wrapper for substep executor RAWtoALL
+PyJobTransforms.trfExe._writeAthenaWrapper 2026-11-29 13:51:50,833 INFO Valgrind/VTune not engaged
+PyJobTransforms.trfExe.preExecute 2026-11-29 13:51:50,834 INFO Athena will be executed in a subshell via ['./runwrapper.RAWtoALL.sh']
+PyJobTransforms.trfExe.execute 2026-11-29 13:51:50,834 INFO Starting execution of RAWtoALL (['./runwrapper.RAWtoALL.sh'])
+PyJobTransforms.trfExe.execute 2026-11-29 13:56:24,911 INFO RAWtoALL executor returns 0
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:25,914 INFO Executor RAWtoALL validated successfully (return code 0)
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:56:25,914 INFO Metadata generator called to obtain nentries for ('AOD.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['AOD.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.decide 2026-11-29 13:56:26,333 INFO Matched input data type RDO to RDO* by globbing
+PyJobTransforms.trfValidation.decide 2026-11-29 13:56:26,333 INFO Event count check for RDO to AOD passed: all processed events found (200 output events)
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,333 INFO Event counting for substep RAWtoALL passed
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,333 INFO Analysing memory monitor output file prmon.full.RAWtoALL for possible memory leak
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:56:26,334 INFO removing tails from the memory monitor data; 20% from each side
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:56:26,334 INFO fitting pss vs Time
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:56:26,334 INFO slope of the fitted line: 10.89 MB/s (using 7 data points, chi2=246271.05)
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,334 WARNING Possible memory leak; abnormally high values in memory monitor parameters (ignore this message if the job has finished successfully)
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,335 INFO Scanning logfile log.RAWtoALL for errors in substep r2a
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,691 WARNING Found WARNINGS in the event loop, as follows:
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,691 WARNING PixelDetectorManager Cannot set AlignableTransform for identifier  [2.1.-4.0.0.0.0.0] at level 1 (1 instances)
+PyJobTransforms.trfExe.validate 2026-11-29 13:56:26,691 INFO Executor RAWtoALL has validated successfully
+PyJobTransforms.transform.validateOutFiles 2026-11-29 13:56:26,692 INFO Validating output files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:26,692 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:26,692 INFO Validating data type AOD...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:26,692 INFO Validating file AOD.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:26,692 INFO AOD.pool.root: Testing corruption...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:56:26,692 INFO Metadata generator called to obtain integrity for ('AOD.pool.root',)
+Py:PyJobTransforms.trfValidateRootFile    INFO Checking file AOD.pool.root ...
+Py:PyJobTransforms.trfValidateRootFile    INFO Setting the number of implicit ROOT threads to 4
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['AOD.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+Py:PyJobTransforms.trfValidateRootFile    INFO File AOD.pool.root looks ok.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO Corruption test passed.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO AOD.pool.root: Testing event count...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO AOD.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO Guid is 8D951EB0-EBFC-11F1-ABF7-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:56:27,907 INFO Stopping legacy (serial) file validation
+PyJobTransforms.main 2026-11-29 13:56:31,154 INFO /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Reco_tf.py stopped at Sun Nov 29 13:56:31 2026, trf exit code 0
+	Command being timed: "Reco_tf.py --CA --inputHITSFile HITS.pool.root --outputAODFile AOD.pool.root --conditionsTag default:OFLCOND-MC23-SDR-RUN3-11-02 --geometryVersion default:ATLAS-R3S-2021-03-02-00 --preInclude all:Campaigns.MC23eNoPileUp --postInclude all:PyJobTransforms.UseFrontier --digiSeedOffset1 150000 --digiSeedOffset2 150000 --maxEvents 200 --multithreaded True"
+	User time (seconds): 484.98
+	System time (seconds): 18.14
+	Percent of CPU this job got: 64%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:01.39
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 4853844
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 4555
+	Minor (reclaiming a frame) page faults: 2765236
+	Voluntary context switches: 578890
+	Involuntary context switches: 35057
+	Swaps: 0
+	File system inputs: 72
+	File system outputs: 759344
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

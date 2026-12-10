@@ -1,0 +1,1 @@
+Gen_tf.py --ecmEnergy=13600 --maxEvents=200 --randomSeed=150000 --jobConfig=999002 --inputGeneratorFile=input.events --outputEVNTFile=EVNT.pool.root

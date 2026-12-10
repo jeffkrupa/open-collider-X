@@ -1,0 +1,269 @@
+%MSG-i ThreadStreamSetup:  (NoModuleName) 29-Nov-2026 12:37:17 UTC pre-events
+setting # threads 4
+setting # streams 4
+%MSG
+
+**************************************************************
+ Geant4 version Name: geant4-11-01-patch-02 [MT]   (15-June-2023)
+  << in Multi-threaded mode >> 
+                       Copyright : Geant4 Collaboration
+                      References : NIM A 506 (2003), 250-303
+                                 : IEEE-TNS 53 (2006), 270-278
+                                 : NIM A 835 (2016), 186-225
+                             WWW : http://geant4.org/
+**************************************************************
+
+Begin processing the 1st record. Run 1, Event 1, LumiSection 1 on stream 0 at 29-Nov-2026 12:51:03.399 UTC
+#--------------------------------------------------------------------------
+#                         FastJet release 3.4.1
+#                 M. Cacciari, G.P. Salam and G. Soyez                  
+#     A software package for jet finding and analysis at colliders      
+#                           http://fastjet.fr                           
+#	                                                                      
+# Please cite EPJC72(2012)1896 [arXiv:1111.6097] if you use this package
+# for scientific work and optionally PLB641(2006)57 [hep-ph/0512210].   
+#                                                                       
+# FastJet is provided without warranty under the GNU GPL v2 or higher.  
+# It uses T. Chan's closest pair algorithm, S. Fortune's Voronoi code
+# and 3rd party plugin jet algorithms. See COPYING file for details.
+#--------------------------------------------------------------------------
+Begin processing the 2nd record. Run 1, Event 2, LumiSection 1 on stream 3 at 29-Nov-2026 12:51:03.638 UTC
+Begin processing the 3rd record. Run 1, Event 3, LumiSection 1 on stream 2 at 29-Nov-2026 12:51:03.815 UTC
+Begin processing the 4th record. Run 1, Event 4, LumiSection 1 on stream 1 at 29-Nov-2026 12:51:04.010 UTC
+Begin processing the 5th record. Run 1, Event 5, LumiSection 1 on stream 0 at 29-Nov-2026 12:51:17.619 UTC
+Begin processing the 6th record. Run 1, Event 6, LumiSection 1 on stream 1 at 29-Nov-2026 12:51:18.817 UTC
+Begin processing the 7th record. Run 1, Event 7, LumiSection 1 on stream 2 at 29-Nov-2026 12:51:20.450 UTC
+Begin processing the 8th record. Run 1, Event 8, LumiSection 1 on stream 3 at 29-Nov-2026 12:51:24.225 UTC
+Begin processing the 9th record. Run 1, Event 9, LumiSection 1 on stream 0 at 29-Nov-2026 12:51:34.450 UTC
+Begin processing the 10th record. Run 1, Event 10, LumiSection 1 on stream 2 at 29-Nov-2026 12:51:35.047 UTC
+Begin processing the 11th record. Run 1, Event 11, LumiSection 1 on stream 1 at 29-Nov-2026 12:51:37.933 UTC
+Begin processing the 12th record. Run 1, Event 12, LumiSection 1 on stream 3 at 29-Nov-2026 12:51:38.928 UTC
+Begin processing the 13th record. Run 1, Event 13, LumiSection 1 on stream 2 at 29-Nov-2026 12:51:50.530 UTC
+Begin processing the 14th record. Run 1, Event 14, LumiSection 1 on stream 0 at 29-Nov-2026 12:51:50.894 UTC
+Begin processing the 15th record. Run 1, Event 15, LumiSection 1 on stream 1 at 29-Nov-2026 12:51:57.961 UTC
+Begin processing the 16th record. Run 1, Event 16, LumiSection 1 on stream 3 at 29-Nov-2026 12:52:07.010 UTC
+Begin processing the 17th record. Run 1, Event 17, LumiSection 1 on stream 0 at 29-Nov-2026 12:52:09.734 UTC
+Begin processing the 18th record. Run 1, Event 18, LumiSection 1 on stream 2 at 29-Nov-2026 12:52:11.605 UTC
+Begin processing the 19th record. Run 1, Event 19, LumiSection 1 on stream 1 at 29-Nov-2026 12:52:14.322 UTC
+Begin processing the 20th record. Run 1, Event 20, LumiSection 1 on stream 3 at 29-Nov-2026 12:52:24.800 UTC
+Begin processing the 21st record. Run 1, Event 21, LumiSection 1 on stream 0 at 29-Nov-2026 12:52:25.435 UTC
+Begin processing the 22nd record. Run 1, Event 22, LumiSection 1 on stream 2 at 29-Nov-2026 12:52:34.788 UTC
+Begin processing the 23rd record. Run 1, Event 23, LumiSection 1 on stream 1 at 29-Nov-2026 12:52:35.281 UTC
+Begin processing the 24th record. Run 1, Event 24, LumiSection 1 on stream 0 at 29-Nov-2026 12:52:45.326 UTC
+Begin processing the 25th record. Run 1, Event 25, LumiSection 1 on stream 3 at 29-Nov-2026 12:52:50.457 UTC
+Begin processing the 26th record. Run 1, Event 26, LumiSection 1 on stream 1 at 29-Nov-2026 12:52:59.654 UTC
+Begin processing the 27th record. Run 1, Event 27, LumiSection 1 on stream 3 at 29-Nov-2026 12:53:02.312 UTC
+Begin processing the 28th record. Run 1, Event 28, LumiSection 1 on stream 2 at 29-Nov-2026 12:53:05.795 UTC
+Begin processing the 29th record. Run 1, Event 29, LumiSection 1 on stream 1 at 29-Nov-2026 12:53:08.340 UTC
+Begin processing the 30th record. Run 1, Event 30, LumiSection 1 on stream 0 at 29-Nov-2026 12:53:12.179 UTC
+Begin processing the 31st record. Run 1, Event 31, LumiSection 1 on stream 3 at 29-Nov-2026 12:53:15.562 UTC
+Begin processing the 32nd record. Run 1, Event 32, LumiSection 1 on stream 1 at 29-Nov-2026 12:53:22.244 UTC
+Begin processing the 33rd record. Run 1, Event 33, LumiSection 1 on stream 3 at 29-Nov-2026 12:53:30.127 UTC
+Begin processing the 34th record. Run 1, Event 34, LumiSection 1 on stream 2 at 29-Nov-2026 12:53:32.044 UTC
+Begin processing the 35th record. Run 1, Event 35, LumiSection 1 on stream 0 at 29-Nov-2026 12:53:38.144 UTC
+Begin processing the 36th record. Run 1, Event 36, LumiSection 1 on stream 1 at 29-Nov-2026 12:53:43.686 UTC
+Begin processing the 37th record. Run 1, Event 37, LumiSection 1 on stream 3 at 29-Nov-2026 12:53:47.147 UTC
+Begin processing the 38th record. Run 1, Event 38, LumiSection 1 on stream 2 at 29-Nov-2026 12:53:54.031 UTC
+Begin processing the 39th record. Run 1, Event 39, LumiSection 1 on stream 0 at 29-Nov-2026 12:53:57.219 UTC
+Begin processing the 40th record. Run 1, Event 40, LumiSection 1 on stream 3 at 29-Nov-2026 12:54:00.335 UTC
+Begin processing the 41st record. Run 1, Event 41, LumiSection 1 on stream 1 at 29-Nov-2026 12:54:02.136 UTC
+Begin processing the 42nd record. Run 1, Event 42, LumiSection 1 on stream 2 at 29-Nov-2026 12:54:12.740 UTC
+Begin processing the 43rd record. Run 1, Event 43, LumiSection 1 on stream 1 at 29-Nov-2026 12:54:20.333 UTC
+Begin processing the 44th record. Run 1, Event 44, LumiSection 1 on stream 3 at 29-Nov-2026 12:54:21.419 UTC
+Begin processing the 45th record. Run 1, Event 45, LumiSection 1 on stream 2 at 29-Nov-2026 12:54:25.468 UTC
+Begin processing the 46th record. Run 1, Event 46, LumiSection 1 on stream 0 at 29-Nov-2026 12:54:28.801 UTC
+Begin processing the 47th record. Run 1, Event 47, LumiSection 1 on stream 3 at 29-Nov-2026 12:54:31.500 UTC
+Begin processing the 48th record. Run 1, Event 48, LumiSection 1 on stream 2 at 29-Nov-2026 12:54:39.126 UTC
+Begin processing the 49th record. Run 1, Event 49, LumiSection 1 on stream 1 at 29-Nov-2026 12:54:44.410 UTC
+Begin processing the 50th record. Run 1, Event 50, LumiSection 1 on stream 0 at 29-Nov-2026 12:54:45.805 UTC
+Begin processing the 51st record. Run 1, Event 51, LumiSection 1 on stream 3 at 29-Nov-2026 12:54:56.111 UTC
+Begin processing the 52nd record. Run 1, Event 52, LumiSection 1 on stream 2 at 29-Nov-2026 12:55:06.003 UTC
+Begin processing the 53rd record. Run 1, Event 53, LumiSection 1 on stream 1 at 29-Nov-2026 12:55:08.394 UTC
+Begin processing the 54th record. Run 1, Event 54, LumiSection 1 on stream 3 at 29-Nov-2026 12:55:09.762 UTC
+Begin processing the 55th record. Run 1, Event 55, LumiSection 1 on stream 0 at 29-Nov-2026 12:55:13.817 UTC
+Begin processing the 56th record. Run 1, Event 56, LumiSection 1 on stream 2 at 29-Nov-2026 12:55:16.913 UTC
+Begin processing the 57th record. Run 1, Event 57, LumiSection 1 on stream 3 at 29-Nov-2026 12:55:23.079 UTC
+Begin processing the 58th record. Run 1, Event 58, LumiSection 1 on stream 2 at 29-Nov-2026 12:55:24.896 UTC
+Begin processing the 59th record. Run 1, Event 59, LumiSection 1 on stream 1 at 29-Nov-2026 12:55:36.382 UTC
+Begin processing the 60th record. Run 1, Event 60, LumiSection 1 on stream 3 at 29-Nov-2026 12:55:36.800 UTC
+Begin processing the 61st record. Run 1, Event 61, LumiSection 1 on stream 2 at 29-Nov-2026 12:55:36.902 UTC
+Begin processing the 62nd record. Run 1, Event 62, LumiSection 1 on stream 0 at 29-Nov-2026 12:55:38.194 UTC
+Begin processing the 63rd record. Run 1, Event 63, LumiSection 1 on stream 3 at 29-Nov-2026 12:55:51.872 UTC
+Begin processing the 64th record. Run 1, Event 64, LumiSection 1 on stream 1 at 29-Nov-2026 12:55:52.289 UTC
+Begin processing the 65th record. Run 1, Event 65, LumiSection 1 on stream 2 at 29-Nov-2026 12:55:52.443 UTC
+Begin processing the 66th record. Run 1, Event 66, LumiSection 1 on stream 0 at 29-Nov-2026 12:56:03.376 UTC
+Begin processing the 67th record. Run 1, Event 67, LumiSection 1 on stream 2 at 29-Nov-2026 12:56:14.523 UTC
+Begin processing the 68th record. Run 1, Event 68, LumiSection 1 on stream 3 at 29-Nov-2026 12:56:14.678 UTC
+Begin processing the 69th record. Run 1, Event 69, LumiSection 1 on stream 0 at 29-Nov-2026 12:56:17.211 UTC
+Begin processing the 70th record. Run 1, Event 70, LumiSection 1 on stream 1 at 29-Nov-2026 12:56:21.705 UTC
+Begin processing the 71st record. Run 1, Event 71, LumiSection 1 on stream 2 at 29-Nov-2026 12:56:27.756 UTC
+Begin processing the 72nd record. Run 1, Event 72, LumiSection 1 on stream 0 at 29-Nov-2026 12:56:39.526 UTC
+Begin processing the 73rd record. Run 1, Event 73, LumiSection 1 on stream 3 at 29-Nov-2026 12:56:40.827 UTC
+Begin processing the 74th record. Run 1, Event 74, LumiSection 1 on stream 1 at 29-Nov-2026 12:56:45.808 UTC
+Begin processing the 75th record. Run 1, Event 75, LumiSection 1 on stream 2 at 29-Nov-2026 12:56:45.924 UTC
+Begin processing the 76th record. Run 1, Event 76, LumiSection 1 on stream 0 at 29-Nov-2026 12:56:48.756 UTC
+Begin processing the 77th record. Run 1, Event 77, LumiSection 1 on stream 3 at 29-Nov-2026 12:56:55.758 UTC
+Begin processing the 78th record. Run 1, Event 78, LumiSection 1 on stream 1 at 29-Nov-2026 12:56:59.722 UTC
+Begin processing the 79th record. Run 1, Event 79, LumiSection 1 on stream 2 at 29-Nov-2026 12:57:03.834 UTC
+Begin processing the 80th record. Run 1, Event 80, LumiSection 1 on stream 3 at 29-Nov-2026 12:57:10.205 UTC
+Begin processing the 81st record. Run 1, Event 81, LumiSection 1 on stream 0 at 29-Nov-2026 12:57:11.702 UTC
+Begin processing the 82nd record. Run 1, Event 82, LumiSection 1 on stream 1 at 29-Nov-2026 12:57:16.290 UTC
+Begin processing the 83rd record. Run 1, Event 83, LumiSection 1 on stream 2 at 29-Nov-2026 12:57:18.782 UTC
+Begin processing the 84th record. Run 1, Event 84, LumiSection 1 on stream 0 at 29-Nov-2026 12:57:23.388 UTC
+Begin processing the 85th record. Run 1, Event 85, LumiSection 1 on stream 0 at 29-Nov-2026 12:57:32.924 UTC
+Begin processing the 86th record. Run 1, Event 86, LumiSection 1 on stream 2 at 29-Nov-2026 12:57:33.421 UTC
+Begin processing the 87th record. Run 1, Event 87, LumiSection 1 on stream 1 at 29-Nov-2026 12:57:35.163 UTC
+Begin processing the 88th record. Run 1, Event 88, LumiSection 1 on stream 3 at 29-Nov-2026 12:57:45.272 UTC
+Begin processing the 89th record. Run 1, Event 89, LumiSection 1 on stream 2 at 29-Nov-2026 12:57:45.357 UTC
+Begin processing the 90th record. Run 1, Event 90, LumiSection 1 on stream 0 at 29-Nov-2026 12:57:48.615 UTC
+Begin processing the 91st record. Run 1, Event 91, LumiSection 1 on stream 2 at 29-Nov-2026 12:58:00.632 UTC
+Begin processing the 92nd record. Run 1, Event 92, LumiSection 1 on stream 1 at 29-Nov-2026 12:58:06.368 UTC
+Begin processing the 93rd record. Run 1, Event 93, LumiSection 1 on stream 2 at 29-Nov-2026 12:58:09.103 UTC
+Begin processing the 94th record. Run 1, Event 94, LumiSection 1 on stream 0 at 29-Nov-2026 12:58:10.323 UTC
+Begin processing the 95th record. Run 1, Event 95, LumiSection 1 on stream 3 at 29-Nov-2026 12:58:10.734 UTC
+Begin processing the 96th record. Run 1, Event 96, LumiSection 1 on stream 0 at 29-Nov-2026 12:58:23.868 UTC
+Begin processing the 97th record. Run 1, Event 97, LumiSection 1 on stream 1 at 29-Nov-2026 12:58:24.097 UTC
+Begin processing the 98th record. Run 1, Event 98, LumiSection 1 on stream 2 at 29-Nov-2026 12:58:25.635 UTC
+Begin processing the 99th record. Run 1, Event 99, LumiSection 1 on stream 0 at 29-Nov-2026 12:58:30.130 UTC
+Begin processing the 100th record. Run 1, Event 100, LumiSection 1 on stream 3 at 29-Nov-2026 12:58:34.102 UTC
+Begin processing the 101st record. Run 1, Event 101, LumiSection 1 on stream 2 at 29-Nov-2026 12:58:39.826 UTC
+Begin processing the 102nd record. Run 1, Event 102, LumiSection 1 on stream 1 at 29-Nov-2026 12:58:41.899 UTC
+Begin processing the 103rd record. Run 1, Event 103, LumiSection 1 on stream 0 at 29-Nov-2026 12:58:50.622 UTC
+Begin processing the 104th record. Run 1, Event 104, LumiSection 1 on stream 3 at 29-Nov-2026 12:58:53.492 UTC
+Begin processing the 105th record. Run 1, Event 105, LumiSection 1 on stream 1 at 29-Nov-2026 12:58:53.648 UTC
+Begin processing the 106th record. Run 1, Event 106, LumiSection 1 on stream 2 at 29-Nov-2026 12:58:57.711 UTC
+Begin processing the 107th record. Run 1, Event 107, LumiSection 1 on stream 0 at 29-Nov-2026 12:59:02.686 UTC
+Begin processing the 108th record. Run 1, Event 108, LumiSection 1 on stream 1 at 29-Nov-2026 12:59:07.709 UTC
+Begin processing the 109th record. Run 1, Event 109, LumiSection 1 on stream 3 at 29-Nov-2026 12:59:14.777 UTC
+Begin processing the 110th record. Run 1, Event 110, LumiSection 1 on stream 2 at 29-Nov-2026 12:59:14.821 UTC
+Begin processing the 111th record. Run 1, Event 111, LumiSection 1 on stream 0 at 29-Nov-2026 12:59:18.672 UTC
+Begin processing the 112th record. Run 1, Event 112, LumiSection 1 on stream 2 at 29-Nov-2026 12:59:22.509 UTC
+Begin processing the 113th record. Run 1, Event 113, LumiSection 1 on stream 1 at 29-Nov-2026 12:59:24.019 UTC
+Begin processing the 114th record. Run 1, Event 114, LumiSection 1 on stream 3 at 29-Nov-2026 12:59:34.183 UTC
+Begin processing the 115th record. Run 1, Event 115, LumiSection 1 on stream 2 at 29-Nov-2026 12:59:34.958 UTC
+Begin processing the 116th record. Run 1, Event 116, LumiSection 1 on stream 0 at 29-Nov-2026 12:59:40.614 UTC
+Begin processing the 117th record. Run 1, Event 117, LumiSection 1 on stream 1 at 29-Nov-2026 12:59:42.117 UTC
+Begin processing the 118th record. Run 1, Event 118, LumiSection 1 on stream 3 at 29-Nov-2026 12:59:53.182 UTC
+Begin processing the 119th record. Run 1, Event 119, LumiSection 1 on stream 2 at 29-Nov-2026 12:59:55.717 UTC
+Begin processing the 120th record. Run 1, Event 120, LumiSection 1 on stream 1 at 29-Nov-2026 13:00:01.326 UTC
+Begin processing the 121st record. Run 1, Event 121, LumiSection 1 on stream 0 at 29-Nov-2026 13:00:02.505 UTC
+Begin processing the 122nd record. Run 1, Event 122, LumiSection 1 on stream 3 at 29-Nov-2026 13:00:05.536 UTC
+Begin processing the 123rd record. Run 1, Event 123, LumiSection 1 on stream 2 at 29-Nov-2026 13:00:15.264 UTC
+Begin processing the 124th record. Run 1, Event 124, LumiSection 1 on stream 1 at 29-Nov-2026 13:00:20.379 UTC
+Begin processing the 125th record. Run 1, Event 125, LumiSection 1 on stream 3 at 29-Nov-2026 13:00:27.668 UTC
+Begin processing the 126th record. Run 1, Event 126, LumiSection 1 on stream 0 at 29-Nov-2026 13:00:31.326 UTC
+Begin processing the 127th record. Run 1, Event 127, LumiSection 1 on stream 2 at 29-Nov-2026 13:00:32.392 UTC
+Begin processing the 128th record. Run 1, Event 128, LumiSection 1 on stream 1 at 29-Nov-2026 13:00:39.347 UTC
+Begin processing the 129th record. Run 1, Event 129, LumiSection 1 on stream 3 at 29-Nov-2026 13:00:39.725 UTC
+Begin processing the 130th record. Run 1, Event 130, LumiSection 1 on stream 0 at 29-Nov-2026 13:00:51.534 UTC
+Begin processing the 131st record. Run 1, Event 131, LumiSection 1 on stream 1 at 29-Nov-2026 13:00:54.765 UTC
+Begin processing the 132nd record. Run 1, Event 132, LumiSection 1 on stream 2 at 29-Nov-2026 13:00:58.790 UTC
+Begin processing the 133rd record. Run 1, Event 133, LumiSection 1 on stream 3 at 29-Nov-2026 13:01:01.314 UTC
+Begin processing the 134th record. Run 1, Event 134, LumiSection 1 on stream 3 at 29-Nov-2026 13:01:10.111 UTC
+Begin processing the 135th record. Run 1, Event 135, LumiSection 1 on stream 0 at 29-Nov-2026 13:01:10.649 UTC
+Begin processing the 136th record. Run 1, Event 136, LumiSection 1 on stream 2 at 29-Nov-2026 13:01:19.694 UTC
+Begin processing the 137th record. Run 1, Event 137, LumiSection 1 on stream 0 at 29-Nov-2026 13:01:25.515 UTC
+Begin processing the 138th record. Run 1, Event 138, LumiSection 1 on stream 1 at 29-Nov-2026 13:01:27.684 UTC
+Begin processing the 139th record. Run 1, Event 139, LumiSection 1 on stream 2 at 29-Nov-2026 13:01:28.020 UTC
+Begin processing the 140th record. Run 1, Event 140, LumiSection 1 on stream 3 at 29-Nov-2026 13:01:31.057 UTC
+Begin processing the 141st record. Run 1, Event 141, LumiSection 1 on stream 2 at 29-Nov-2026 13:01:40.036 UTC
+Begin processing the 142nd record. Run 1, Event 142, LumiSection 1 on stream 0 at 29-Nov-2026 13:01:42.189 UTC
+Begin processing the 143rd record. Run 1, Event 143, LumiSection 1 on stream 1 at 29-Nov-2026 13:01:42.321 UTC
+Begin processing the 144th record. Run 1, Event 144, LumiSection 1 on stream 3 at 29-Nov-2026 13:01:44.696 UTC
+Begin processing the 145th record. Run 1, Event 145, LumiSection 1 on stream 2 at 29-Nov-2026 13:01:53.623 UTC
+Begin processing the 146th record. Run 1, Event 146, LumiSection 1 on stream 0 at 29-Nov-2026 13:01:54.327 UTC
+Begin processing the 147th record. Run 1, Event 147, LumiSection 1 on stream 1 at 29-Nov-2026 13:01:58.577 UTC
+Begin processing the 148th record. Run 1, Event 148, LumiSection 1 on stream 2 at 29-Nov-2026 13:02:00.596 UTC
+Begin processing the 149th record. Run 1, Event 149, LumiSection 1 on stream 3 at 29-Nov-2026 13:02:07.662 UTC
+Begin processing the 150th record. Run 1, Event 150, LumiSection 1 on stream 0 at 29-Nov-2026 13:02:11.014 UTC
+Begin processing the 151st record. Run 1, Event 151, LumiSection 1 on stream 2 at 29-Nov-2026 13:02:18.807 UTC
+Begin processing the 152nd record. Run 1, Event 152, LumiSection 1 on stream 3 at 29-Nov-2026 13:02:23.718 UTC
+Begin processing the 153rd record. Run 1, Event 153, LumiSection 1 on stream 1 at 29-Nov-2026 13:02:27.157 UTC
+Begin processing the 154th record. Run 1, Event 154, LumiSection 1 on stream 0 at 29-Nov-2026 13:02:28.344 UTC
+Begin processing the 155th record. Run 1, Event 155, LumiSection 1 on stream 1 at 29-Nov-2026 13:02:35.790 UTC
+Begin processing the 156th record. Run 1, Event 156, LumiSection 1 on stream 2 at 29-Nov-2026 13:02:37.286 UTC
+Begin processing the 157th record. Run 1, Event 157, LumiSection 1 on stream 3 at 29-Nov-2026 13:02:37.936 UTC
+Begin processing the 158th record. Run 1, Event 158, LumiSection 1 on stream 2 at 29-Nov-2026 13:02:44.045 UTC
+Begin processing the 159th record. Run 1, Event 159, LumiSection 1 on stream 3 at 29-Nov-2026 13:02:49.202 UTC
+Begin processing the 160th record. Run 1, Event 160, LumiSection 1 on stream 0 at 29-Nov-2026 13:02:50.002 UTC
+Begin processing the 161st record. Run 1, Event 161, LumiSection 1 on stream 1 at 29-Nov-2026 13:02:53.126 UTC
+Begin processing the 162nd record. Run 1, Event 162, LumiSection 1 on stream 2 at 29-Nov-2026 13:02:56.412 UTC
+Begin processing the 163rd record. Run 1, Event 163, LumiSection 1 on stream 3 at 29-Nov-2026 13:03:05.953 UTC
+Begin processing the 164th record. Run 1, Event 164, LumiSection 1 on stream 0 at 29-Nov-2026 13:03:11.849 UTC
+Begin processing the 165th record. Run 1, Event 165, LumiSection 1 on stream 1 at 29-Nov-2026 13:03:11.896 UTC
+Begin processing the 166th record. Run 1, Event 166, LumiSection 1 on stream 2 at 29-Nov-2026 13:03:14.022 UTC
+Begin processing the 167th record. Run 1, Event 167, LumiSection 1 on stream 1 at 29-Nov-2026 13:03:24.551 UTC
+Begin processing the 168th record. Run 1, Event 168, LumiSection 1 on stream 3 at 29-Nov-2026 13:03:25.875 UTC
+Begin processing the 169th record. Run 1, Event 169, LumiSection 1 on stream 2 at 29-Nov-2026 13:03:26.988 UTC
+Begin processing the 170th record. Run 1, Event 170, LumiSection 1 on stream 0 at 29-Nov-2026 13:03:31.133 UTC
+Begin processing the 171st record. Run 1, Event 171, LumiSection 1 on stream 3 at 29-Nov-2026 13:03:35.612 UTC
+Begin processing the 172nd record. Run 1, Event 172, LumiSection 1 on stream 2 at 29-Nov-2026 13:03:44.339 UTC
+Begin processing the 173rd record. Run 1, Event 173, LumiSection 1 on stream 1 at 29-Nov-2026 13:03:44.426 UTC
+Begin processing the 174th record. Run 1, Event 174, LumiSection 1 on stream 0 at 29-Nov-2026 13:03:48.000 UTC
+Begin processing the 175th record. Run 1, Event 175, LumiSection 1 on stream 3 at 29-Nov-2026 13:03:53.247 UTC
+Begin processing the 176th record. Run 1, Event 176, LumiSection 1 on stream 2 at 29-Nov-2026 13:03:57.115 UTC
+Begin processing the 177th record. Run 1, Event 177, LumiSection 1 on stream 1 at 29-Nov-2026 13:04:00.740 UTC
+Begin processing the 178th record. Run 1, Event 178, LumiSection 1 on stream 0 at 29-Nov-2026 13:04:10.997 UTC
+Begin processing the 179th record. Run 1, Event 179, LumiSection 1 on stream 2 at 29-Nov-2026 13:04:11.772 UTC
+Begin processing the 180th record. Run 1, Event 180, LumiSection 1 on stream 1 at 29-Nov-2026 13:04:12.551 UTC
+Begin processing the 181st record. Run 1, Event 181, LumiSection 1 on stream 3 at 29-Nov-2026 13:04:23.658 UTC
+Begin processing the 182nd record. Run 1, Event 182, LumiSection 1 on stream 0 at 29-Nov-2026 13:04:24.876 UTC
+Begin processing the 183rd record. Run 1, Event 183, LumiSection 1 on stream 2 at 29-Nov-2026 13:04:26.211 UTC
+Begin processing the 184th record. Run 1, Event 184, LumiSection 1 on stream 3 at 29-Nov-2026 13:04:33.718 UTC
+Begin processing the 185th record. Run 1, Event 185, LumiSection 1 on stream 1 at 29-Nov-2026 13:04:35.106 UTC
+Begin processing the 186th record. Run 1, Event 186, LumiSection 1 on stream 2 at 29-Nov-2026 13:04:39.463 UTC
+Begin processing the 187th record. Run 1, Event 187, LumiSection 1 on stream 0 at 29-Nov-2026 13:04:43.167 UTC
+Begin processing the 188th record. Run 1, Event 188, LumiSection 1 on stream 3 at 29-Nov-2026 13:04:47.253 UTC
+Begin processing the 189th record. Run 1, Event 189, LumiSection 1 on stream 2 at 29-Nov-2026 13:04:55.635 UTC
+Begin processing the 190th record. Run 1, Event 190, LumiSection 1 on stream 1 at 29-Nov-2026 13:04:56.743 UTC
+Begin processing the 191st record. Run 1, Event 191, LumiSection 1 on stream 3 at 29-Nov-2026 13:05:03.420 UTC
+Begin processing the 192nd record. Run 1, Event 192, LumiSection 1 on stream 0 at 29-Nov-2026 13:05:04.880 UTC
+Begin processing the 193rd record. Run 1, Event 193, LumiSection 1 on stream 2 at 29-Nov-2026 13:05:13.845 UTC
+Begin processing the 194th record. Run 1, Event 194, LumiSection 1 on stream 1 at 29-Nov-2026 13:05:16.270 UTC
+Begin processing the 195th record. Run 1, Event 195, LumiSection 1 on stream 3 at 29-Nov-2026 13:05:18.391 UTC
+Begin processing the 196th record. Run 1, Event 196, LumiSection 1 on stream 0 at 29-Nov-2026 13:05:24.705 UTC
+Begin processing the 197th record. Run 1, Event 197, LumiSection 1 on stream 3 at 29-Nov-2026 13:05:28.015 UTC
+Begin processing the 198th record. Run 1, Event 198, LumiSection 1 on stream 2 at 29-Nov-2026 13:05:34.808 UTC
+Begin processing the 199th record. Run 1, Event 199, LumiSection 1 on stream 0 at 29-Nov-2026 13:05:36.808 UTC
+Begin processing the 200th record. Run 1, Event 200, LumiSection 1 on stream 0 at 29-Nov-2026 13:05:45.437 UTC
+
+------------------------------------
+GenXsecAnalyzer:
+------------------------------------
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- 
+Overall cross-section summary 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Process		xsec_before [pb]		passed	nposw	nnegw	tried	nposw	nnegw 	xsec_match [pb]			accepted [%]	 event_eff [%]
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- 
+Total		0.000e+00 +/- 0.000e+00		0	0	0	0	0	0	-0.000e+00 +/- 0.000e+00		-100.0 +/- -100.0	-100.0 +/- -100.0
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Before matching: total cross section = 0.000e+00 +- 0.000e+00 pb
+After matching: total cross section = -0.000e+00 +- 0.000e+00 pb
+Matching efficiency = -1.0 +/- -1.0   [TO BE USED IN MCM]
+
+After filter: final cross section = 0.000e+00 +- 0.000e+00 pb
+After filter: final fraction of events with negative weights = 0.000e+00 +- 0.000e+00
+After filter: final equivalent lumi for 1M events (1/fb) = 0.000e+00 +- 0.000e+00
+	Command being timed: "cmsRun step1_gensim_cfg.py"
+	User time (seconds): 3559.92
+	System time (seconds): 32.71
+	Percent of CPU this job got: 208%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 28:39.48
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1671684
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 2888
+	Minor (reclaiming a frame) page faults: 933679
+	Voluntary context switches: 42996
+	Involuntary context switches: 1540404
+	Swaps: 0
+	File system inputs: 114168
+	File system outputs: 381528
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

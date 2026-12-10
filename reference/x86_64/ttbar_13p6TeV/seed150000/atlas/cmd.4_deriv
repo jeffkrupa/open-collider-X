@@ -1,0 +1,1 @@
+Derivation_tf.py --CA --inputAODFile AOD.pool.root --outputDAODFile out.pool.root --formats PHYSLITE --maxEvents 200 --postInclude default:MultiDetPHYSLITE.AddMultiDetContent
