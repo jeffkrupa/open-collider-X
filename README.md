@@ -24,12 +24,14 @@ Changes since the import, none of which is a physics setting except the CMSSW pa
 - `run_all.sh` runs 13.6 TeV cards only;
 - site knobs for hosts without a Frontier squid: `ATLAS_FRONTIER_SERVER`, `CMS_SITE` (`config/site/cdn`);
 - the job image, `containers/run3/`;
-- `scripts/compare_seeds.sh`, which compares two runs of the same seed.
+- `scripts/compare_seeds.sh`, which compares two runs of the same seed;
+- `reference/x86_64`, one x86_64 seed to compare a new host with, and `containers/run3/acceptance.sh`, which does it.
 
 ## Running
 
     ./run_all.sh ttbar_13p6TeV 150000 100            # one seed, on a host with CVMFS and apptainer
     containers/run3/build.sh HEAD                    # the job image, from a commit
     PLATFORMS=linux/amd64,linux/arm64 containers/run3/build.sh HEAD
+    containers/run3/acceptance.sh                    # the image on this host against the x86_64 reference seed
 
 `docs/CONTAINERS.md` describes the image, its tests and the ARM acceptance test.
