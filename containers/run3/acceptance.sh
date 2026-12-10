@@ -40,7 +40,8 @@ case "${RUNTIME}" in
   *podman-hpc) export LC_ALL=C.UTF-8 LANG=C.UTF-8; HOSTOPTS=(--cvmfs);;   # podman-hpc refuses an ASCII locale
   *)           HOSTOPTS=(--security-opt label=disable -v /cvmfs:/cvmfs:ro);;
 esac
-"${RUNTIME}" image exists "${IMAGE}" || { echo "[acceptance] no image ${IMAGE}: build it with containers/run3/build.sh HEAD, or set IMAGE"; exit 2; }
+# the image must be there; not asked of podman-hpc, whose compute nodes see only the migrated copy, which `image exists` does not list
+case "${RUNTIME}" in *podman-hpc) ;; *) "${RUNTIME}" image exists "${IMAGE}" || { echo "[acceptance] no image ${IMAGE}: build it with containers/run3/build.sh HEAD, or set IMAGE"; exit 2; };; esac
 mkdir -p "${WORK}/scratch" "${WORK}/out" "${WORK}/logs"
 echo "[acceptance] $(hostname) $(uname -m), ${RUNTIME##*/}, image ${IMAGE}, repository $(git -C "${REPO}" rev-parse --short=7 HEAD), work ${WORK}, steps ${STEPS[*]}"
 
