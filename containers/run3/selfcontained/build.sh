@@ -14,6 +14,7 @@
 #               the native path: MULTIDET_NATIVE, GEN_BIN, CMS_WORK_AREA)
 #   -w WORKDIR  default /tmp/$USER/ocx-build (repository checkout, scripts, logs; the image store is podman's own)
 #   -o OUT      the `save` stage writes `podman save | zstd -T8` there (write to EOS only while the Kerberos ticket is valid)
+#   --print-layer-script   print the script that copies one layer (the only part that reads the lists' paths) and exit
 #   --dry-run   print every command, the scripts run in the containers and the list sizes; read nothing under /cvmfs (one stat of
 #               the rootfs path), create no image, no file
 #   stages      base prebuilt layers final save   (default: all but save, plus save when -o is given). Each stage is skipped
@@ -31,17 +32,19 @@
 # compilers and releases are read from the host's /cvmfs). Do not run it before the user has confirmed the copy scope.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-DRY=0; NODE=""; W="/tmp/${USER:-$(id -un)}/ocx-build"; LISTS=""; COND=""; COMMIT=HEAD; OUT=""; STAGES=()
+DRY=0; NODE=""; W="/tmp/${USER:-$(id -un)}/ocx-build"; LISTS=""; COND=""; COMMIT=HEAD; OUT=""; STAGES=(); PRINT_LAYER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift;;
     -n) NODE="$2"; shift 2;; -w) W="$2"; shift 2;; -l) LISTS="$2"; shift 2;; -c) COND="$2"; shift 2;;
     -C) COMMIT="$2"; shift 2;; -o) OUT="$2"; shift 2;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;;
+    --print-layer-script) PRINT_LAYER=1; shift;;
     base|prebuilt|layers|final|save) STAGES+=("$1"); shift;;
     *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2;;
   esac
 done
+if [ "${PRINT_LAYER}" = 1 ]; then sed -n "/^layer_script() { cat <<'EOS'\$/,/^EOS\$/p" "$0" | sed '1d;$d'; exit 0; fi   # the literal text below
 [ -n "${LISTS}" ] && [ -n "${COND}" ] || { echo "build.sh: -l LISTDIR and -c CONDDIR are required (see --help)" >&2; exit 2; }
 [ ${#STAGES[@]} -gt 0 ] || { STAGES=(base prebuilt layers final); [ -z "${OUT}" ] || STAGES+=(save); }
 has_stage() { local s; for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
@@ -95,21 +98,28 @@ else say "free in ${GRAPH}: $((FREE / 1000000000)) GB: enough"; fi
 layer_script() { cat <<'EOS'
 #!/bin/bash
 # runs in the container: copy one layer from the host's /cvmfs (bound at /cvmfs-src, read-only) to /cvmfs
+# (LAYER_LISTS, LAYER_SRC, LAYER_DST, LAYER_TMP replace /lists, /cvmfs-src, /cvmfs, /tmp: for the test of this script)
 set -euo pipefail
-L="$1"; mkdir -p /cvmfs
-EX=(); if [ -s /lists/excludes.txt ]; then sed 's|^/cvmfs/||; s|$|*|' /lists/excludes.txt > /tmp/excl.txt; EX=(--exclude-from=/tmp/excl.txt); fi
-put() { tar -C /cvmfs-src "${EX[@]}" "$@" -cf - -T - | tar -C /cvmfs -xpf - --no-same-owner; }   # names on stdin
-# 1. the explicit list: files, symlinks (as links) and directories (without content)
-[ -s "/lists/${L}.list" ] && sed 's|^/cvmfs/||' "/lists/${L}.list" | put --no-recursion
-# 2. directories taken whole (recursive)
-awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' /lists/dirs_whole.txt | sed 's|^/cvmfs/||' > /tmp/whole.txt
-[ -s /tmp/whole.txt ] && put < /tmp/whole.txt
-# 3. directories of which the direct children are wanted: the directory and its non-directory entries
-awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' /lists/dirs_siblings.txt | sed 's|^/cvmfs/||' > /tmp/sib.txt
-if [ -s /tmp/sib.txt ]; then
-  while IFS= read -r d; do echo "$d"; find "/cvmfs-src/$d" -maxdepth 1 ! -type d -printf "$d/%f\n"; done < /tmp/sib.txt | put --no-recursion
+L="$1"; LISTS="${LAYER_LISTS:-/lists}"; SRC="${LAYER_SRC:-/cvmfs-src}"; DST="${LAYER_DST:-/cvmfs}"; TMP="${LAYER_TMP:-/tmp}"
+mkdir -p "$DST"
+# excludes.txt: one file or directory per line (`#` lines are comments). Each is a whole path component: the pattern is
+# anchored and stands for the path itself and everything below it, so .../cuda does not take .../cuda-compatible-runtime.
+EX=(); if grep -q '^/cvmfs/' "$LISTS/excludes.txt" 2>/dev/null; then
+  grep '^/cvmfs/' "$LISTS/excludes.txt" | sed 's|^/cvmfs/||; s|/*$||' | awk '{print; print $0 "/*"}' > "$TMP/excl.txt"
+  EX=(--anchored --exclude-from="$TMP/excl.txt")
 fi
-echo "layer ${L} done: $(du -sb /cvmfs 2>/dev/null | cut -f1) bytes under /cvmfs"
+put() { tar -C "$SRC" "${EX[@]}" "$@" -cf - -T - | tar -C "$DST" -xpf - --no-same-owner; }   # names on stdin
+# 1. the explicit list: files, symlinks (as links) and directories (without content)
+if [ -s "$LISTS/${L}.list" ]; then sed 's|^/cvmfs/||' "$LISTS/${L}.list" | put --no-recursion; fi
+# 2. directories taken whole (recursive)
+awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' "$LISTS/dirs_whole.txt" | sed 's|^/cvmfs/||' > "$TMP/whole.txt"
+if [ -s "$TMP/whole.txt" ]; then put < "$TMP/whole.txt"; fi
+# 3. directories of which the direct children are wanted: the directory and its non-directory entries
+awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' "$LISTS/dirs_siblings.txt" | sed 's|^/cvmfs/||' > "$TMP/sib.txt"
+if [ -s "$TMP/sib.txt" ]; then
+  while IFS= read -r d; do echo "$d"; ( cd "$SRC" && find "$d" -maxdepth 1 ! -type d ); done < "$TMP/sib.txt" | put --no-recursion
+fi
+echo "layer ${L} done: $(du -sb "$DST" 2>/dev/null | cut -f1) bytes under $DST"
 EOS
 }
 prebuilt_script() { cat <<'EOS'

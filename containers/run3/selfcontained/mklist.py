@@ -4,30 +4,61 @@
   mklist.py [-o OUTDIR] [-x PREFIX]... [--max-gb 45] [--max-dirs 300] [--cache FILE] TRACE...
   mklist.py --explain /cvmfs/... [...]      print the symlink chain of each path and stop (no lists)
 
-TRACE is an strace output (`strace -f --seccomp-bpf -e trace=%file,connect -o F ...`, as containers/run3/selfcontained/
-trace.sh makes) or a plain list of paths, one per line (the .pi/step1_probes/*_traced_paths_1event.txt.gz lists, gzip ok).
-Kept from a trace: paths under /cvmfs/ that were successfully opened, exec'd, stat'ed, access'ed or readlink'ed and exist.
-For each such path every component is resolved physically (`//`, `/./`, `..` normalised; each symlink on the way is
-emitted, its target followed until a real file or directory, which is emitted too). Directories that were opened are
-emitted (to be written without their content: tar --no-recursion). The architecture is read from the paths (arch.txt).
+TRACE is an strace output as containers/run3/selfcontained/trace.sh makes it (`strace -f -y -e trace=%file,connect,clone,...`;
+the older form without -y and clone is read too, see "Old traces"), plain, .gz or .zst; or a plain list of paths, one per line
+(the .pi/step1_probes/*_traced_paths_1event.txt.gz lists).
+
+Kept from a trace: every path under /cvmfs/ that a call showed to exist, and that exists now:
+  - the path argument of a file call that succeeded (open, stat, access, readlink, exec, chdir, statfs, getxattr, ...);
+  - the same of a call that failed with anything but ENOENT (readlink on a file that is not a link says EINVAL: it exists;
+    ENOTDIR: the nearest existing ancestor is taken);
+  - the path strace prints for the descriptor an open returned (`= 3</cvmfs/...>`, with -y): the physical file;
+  - the target of a symbolic link that the job created or read OUTSIDE /cvmfs and that points into /cvmfs, and every path
+    the job reached through such a link.
+Relative paths are resolved, not dropped: against the descriptor's path (`newfstatat(5</cvmfs/dir>, "name")`, with -y), against
+the working directory strace prints (`AT_FDCWD</cwd>`), or against the working directory followed per process (chdir, fchdir,
+getcwd, inherited at clone/fork; threads share it). Calls split by strace into `<unfinished ...>` / `<... resumed>` are joined
+per pid before anything else. What cannot be resolved is counted in summary.txt and listed in unresolved.txt, never silent.
+For each kept path every component is resolved physically (`//`, `/./`, `..` normalised; each symlink on the way is emitted,
+its target followed until a real file or directory, which is emitted too). Directories are emitted without their content
+(tar --no-recursion). The architecture is read from the paths (arch.txt).
+Paths that got ENOENT are never copied; they are written to enoent.txt.gz (as the job named them) for check.sh -N.
+Rule listed-by-job (on unless --no-listed-dirs): a directory that the job opened as a directory (O_DIRECTORY without O_PATH)
+and that no whole directory covers gets its direct children BY NAME: files as files, symbolic links as links (not followed),
+sub-directories as empty entries. A listing with fewer names is the one difference no failed call shows; python's import
+system, cling's library search, globs and find all work from listings.
 
 Output in OUTDIR (default /tmp/$USER/ocx-lists/out), all paths absolute /cvmfs/...:
   <layer>.list         files, symlinks and directories of one layer (build: tar --no-recursion -T)
   layers.txt           layer names in build order
   dirs_whole.txt       TSV layer, dir, rule, regular, symlinks, dirs, bytes, how   (build: recursive tar of each dir)
   dirs_siblings.txt    TSV layer, dir, rule, ...                                   (build: the direct children of each dir)
-  excludes.txt         the --exclude prefixes (build: tar --exclude-from, check.sh -X)
+  dirs_listed.txt      TSV per directory of rule listed-by-job: entries it has, entries added, bytes added (report only)
+  listed_added.txt     TSV kind, path: the list entries that exist only by rule listed-by-job (report only)
+  excludes.txt         the prefixes left out (build: tar --exclude, check.sh -X); `# reason` lines are comments
+  excluded_files.txt   TSV prefix, bytes, path: every real file an exclusion removed (nothing else is removed)
+  enoent.txt.gz        paths under /cvmfs that were looked up and do not exist (check.sh -N: expected ENOENT in the image)
+  per_trace.txt        TSV: what each input added to the union, in the order given
+  unresolved.txt       relative paths without a known directory, by program (empty with traces of the current trace.sh)
+  outside.txt          successful absolute paths outside /cvmfs, counted by top directories
   summary.txt arch.txt skipped.txt
-This script never walks CVMFS: it looks up explicit traced paths (lstat/readlink, cached with --cache) and, for the
-whole/sibling directories, `attr -q -g catalog_counters <dir>` (one lookup per directory; "unknown" when the directory has no
-catalog of its own). The recursive read of those directories happens only in build.sh, after the user has confirmed.
+This script never walks CVMFS: it looks up explicit traced paths (lstat/readlink, cached with --cache), reads ONCE each
+directory that the traced job itself opened as a directory (rule listed-by-job; one lstat per file added, no descent) and, for
+the whole/sibling directories, calls `attr -q -g catalog_counters <dir>` (one lookup per directory; "unknown" when the directory
+has no catalog of its own). The recursive read of those directories happens only in build.sh, after the user has confirmed.
+--offline answers every lookup from --cache alone (tests, or a host without /cvmfs).
+Old traces (strace without -y): a path relative to a descriptor cannot be resolved (find, rm -r, tar use dups of descriptors,
+which a file trace does not show); such calls are counted and unresolved.txt names the programs and the /cvmfs directories
+they opened. Take a new trace with trace.sh when that list is not empty.
 Exit codes: 0 ok, 2 bad input, 3 over a cap (nothing written).
 """
-import argparse, collections, gzip, json, os, re, stat, subprocess, sys
+import argparse, collections, gzip, hashlib, itertools, json, os, pickle, re, stat, subprocess, sys
 
 # ---------------------------------------------------------------------------------------------------------------------
-# EDIT HERE. Whole-directory rules, tried in this order on the REAL path of each traced file; first match wins.
-#   whole      : the directory (regex group 1) is copied whole (named = a release the user confirms by name: not counted in --max-dirs)
+# EDIT HERE. Whole-directory rules, tried in this order on the REAL path of each traced REGULAR FILE; first match wins.
+# (A directory or a link alone never triggers a rule: scram stats the directory of every CMSSW release it knows, 61 of them.)
+#   whole      : the directory (regex group 1) is copied whole (named = a release the user confirms by name: not counted in
+#                --max-dirs, but at most --max-named of them)
 #   whole-small: whole if the directory has a catalog of its own and it is smaller than --small-gb; else traced files only
 #                (names in traced_only are never whole: too big to be worth it)
 #   siblings   : the direct children (files, symlinks) of the directory that holds the traced file (regex group 1 = that
@@ -37,13 +68,13 @@ import argparse, collections, gzip, json, os, re, stat, subprocess, sys
 #              whose platform directories share one catalog); otherwise "unknown" and 0 in the caps.
 RULES = [
     dict(name="athena-installarea", mode="whole", named=True, bound=True,
-         pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/Athena/[^/]+/InstallArea/[^/]+)(?:/|$)"),
+         pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/Athena/[^/]+/InstallArea/[^/]+)/"),
     dict(name="athenaexternals-installarea", mode="whole", named=True, bound=True,
-         pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/AthenaExternals/[^/]+/InstallArea/[^/]+)(?:/|$)"),
+         pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/AthenaExternals/[^/]+/InstallArea/[^/]+)/"),
     dict(name="cmssw-release", mode="whole", named=True, bound=True,
-         pat=r"^(/cvmfs/cms\.cern\.ch/[^/]+/cms/cmssw/CMSSW_[^/]+)(?:/|$)"),
+         pat=r"^(/cvmfs/cms\.cern\.ch/[^/]+/cms/cmssw/CMSSW_[^/]+)/"),
     dict(name="cms-package-small", mode="whole-small", named=True, traced_only=("rocm", "cudnn", "cuda", "llvm"),
-         pat=r"^(/cvmfs/cms\.cern\.ch/[a-z0-9]+_[a-z0-9_]+_gcc\d+/(?:external|lcg|cms)/([^/]+)/[^/]+)(?:/|$)"),
+         pat=r"^(/cvmfs/cms\.cern\.ch/[a-z0-9]+_[a-z0-9_]+_gcc\d+/(?:external|lcg|cms)/([^/]+)/[^/]+)/"),
     dict(name="atlas-groupdata-releasedata", mode="siblings",
          pat=r"^/cvmfs/atlas\.cern\.ch/repo/sw/database/(?:GroupData|ReleaseData)/.+/[^/]+$"),
     dict(name="cms-data", mode="siblings",
@@ -65,102 +96,341 @@ LAYERS = [
 # After the first part, every other layer takes each path by its OWN path (so cuda is one layer however it is reached; the
 # NVIDIA CUDA/cuDNN files are in atlas-3-data and the CMS ones in cms-2-external).
 GENERATOR_ORIGIN = r"^/cvmfs/sft\.cern\.ch/lcg/views/"
+# Left out always (--no-default-excludes keeps them). A prefix is a whole path component: /a/cuda does not take /a/cuda-x.
+DEFAULT_EXCLUDES = [
+    ("/cvmfs/atlas.cern.ch/repo/containers", "container image entered by the traced run itself; the image's base is that root filesystem"),
+    ("/cvmfs/unpacked.cern.ch", "container images of the thin path; the job only reads a lastUpdate stamp there"),
+    ("/cvmfs/cms-ib.cern.ch", "CMS integration builds, replaced weekly: not part of the pinned release"),
+    ("/cvmfs/atlas-nightlies.cern.ch", "ATLAS nightly builds, replaced daily: not part of the pinned release"),
+    ("/cvmfs/sft-nightlies.cern.ch", "LCG nightly builds, replaced daily: not part of the pinned release"),
+]
 # ---------------------------------------------------------------------------------------------------------------------
 
-AT_NAMES = {"openat", "openat2", "newfstatat", "fstatat64", "statx", "faccessat", "faccessat2", "readlinkat", "execveat", "name_to_handle_at"}
-PLAIN_NAMES = {"open", "execve", "stat", "lstat", "stat64", "lstat64", "access", "readlink", "chdir", "statfs", "statfs64",
-               "getxattr", "lgetxattr", "listxattr", "llistxattr", "utimensat_none"}
-LINE = re.compile(r'^(?:\[pid\s+(\d+)\]\s+|(\d+)\s+)?(\w+)\((.*)$')
-RESUMED = re.compile(r'^(?:\[pid\s+(\d+)\]\s+|(\d+)\s+)?<\.\.\. (\w+) resumed>.*\)\s+=\s+(-?\d+|\?)')
-RET = re.compile(r'\)\s+=\s+(-?\d+|\?)')
-ESC = re.compile(r'\\(x[0-9a-fA-F]{2}|[0-7]{1,3}|.)')
+PARSER_VERSION = 5            # part of the key of the per-trace parse cache
+AT_NAMES = {"openat", "openat2", "newfstatat", "fstatat64", "statx", "faccessat", "faccessat2", "readlinkat", "execveat",
+            "name_to_handle_at", "unlinkat", "mkdirat", "mknodat", "fchmodat", "fchmodat2", "fchownat", "utimensat", "futimesat",
+            "linkat", "renameat", "renameat2"}
+PLAIN_NAMES = {"open", "creat", "execve", "stat", "lstat", "stat64", "lstat64", "access", "readlink", "chdir", "statfs", "statfs64",
+               "getxattr", "lgetxattr", "listxattr", "llistxattr", "setxattr", "lsetxattr", "removexattr", "lremovexattr",
+               "mkdir", "rmdir", "unlink", "rename", "link", "chmod", "chown", "lchown", "utime", "utimes", "truncate", "mknod",
+               "chroot", "uselib", "acct", "swapon", "inotify_add_watch", "mount", "umount2", "pivot_root"}
+OPEN_NAMES = {"open", "openat", "openat2", "creat"}
+CLONE_NAMES = {"clone", "clone3", "fork", "vfork"}
+OTHER_NAMES = {"getcwd", "fchdir", "symlink", "symlinkat"}
+INTEREST = AT_NAMES | PLAIN_NAMES | CLONE_NAMES | OTHER_NAMES
+RET = re.compile(r'\)\s+=\s+(-?\d+|\?)(?:<(.*)>)?(?:\s+(E[A-Z0-9]+)\s+\(.*\))?\s*$')
+RESUMED = re.compile(r'^<\.\.\. (\w+) resumed>\s?(.*)$')
+PIDBR = re.compile(r'^\[pid\s+(\d+)\]\s+(.*)$')
+DIRFD = re.compile(r'^(AT_FDCWD|-?\d+)(?:<(.*)>)?,\s*$')
+FDARG = re.compile(r'^(\d+)(?:<(.*)>)?\s*$')
+ESC = re.compile(rb'\\(x[0-9a-fA-F]{2}|[0-7]{1,3}|.)')
+SIMPLE = {b"n": b"\n", b"t": b"\t", b"r": b"\r", b'"': b'"', b"\\": b"\\", b"a": b"\a", b"b": b"\b", b"f": b"\f", b"v": b"\v"}
+UNF = "<unfinished ...>"
 
 
 def unescape(s):
+    """strace string body -> text; octal and hex escapes are BYTES of a UTF-8 name."""
     if "\\" not in s:
         return s
-    simple = {"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "a": "\a", "b": "\b", "f": "\f", "v": "\v"}
     def rep(m):
         g = m.group(1)
-        if g[0] == "x": return chr(int(g[1:], 16))
-        if g[0].isdigit(): return chr(int(g, 8))
-        return simple.get(g, g)
-    return ESC.sub(rep, s)
+        if g[:1] == b"x": return bytes([int(g[1:], 16)])
+        if g[:1].isdigit(): return bytes([int(g, 8) & 255])
+        return SIMPLE.get(g, g)
+    return ESC.sub(rep, s.encode("utf-8", "surrogateescape")).decode("utf-8", "surrogateescape")
 
 
-def first_string(args):
-    """(dirfd_text, path) from the argument text after 'name(': dirfd is the text before the first quote when it is an *at call."""
-    i = args.find('"')
-    if i < 0: return None, None
-    j = i + 1
-    while j < len(args):
-        if args[j] == "\\": j += 2; continue
-        if args[j] == '"': break
+def next_string(args, start=0):
+    """(begin, end, text, cut) of the first quoted string at or after start; (-1, -1, None, False) if none. cut: strace's `"..."`."""
+    i = args.find('"', start)
+    if i < 0: return -1, -1, None, False
+    j, n = i + 1, len(args)
+    while j < n:
+        c = args[j]
+        if c == "\\": j += 2; continue
+        if c == '"': break
         j += 1
-    return args[:i], unescape(args[i + 1:j])
+    return i, j, unescape(args[i + 1:j]), args.startswith("...", j + 1)
 
 
-def parse_strace(fh, stats):
-    """Yield successful /cvmfs-or-relative paths of one strace file (also unfinished/resumed pairs, per-pid cwd)."""
-    pending, cwd = {}, {}
+def join(base, rel):
+    return ("" if base == "/" else base.rstrip("/")) + "/" + rel
+
+
+def new_parsed():
+    return dict(ok={}, maybe={}, enoent=set(), outside=set(), links={}, stats=collections.Counter(), unres=collections.Counter(),
+                opendirs={}, fmt="list")
+
+
+def parse_strace(fh, P):
+    """Read one strace output into P (new_parsed()): ok / maybe / enoent paths under /cvmfs, links made or read outside /cvmfs."""
+    st, ok, maybe, enoent, outside, links = P["stats"], P["ok"], P["maybe"], P["enoent"], P["outside"], P["links"]
+    pending = {}                 # pid -> (name, text so far): one call in progress per thread
+    grp, cwd = {}, {}            # pid -> group that shares the working directory (CLONE_FS); group -> cwd
+    deferred = {}                # group -> [(name, path, ret_ok, err)] relative calls waiting for the cwd of that group
+    exe, absdirs = {}, {}        # pid -> program; pid -> /cvmfs directories it opened (for unresolved.txt)
+    members = {}                 # group -> number of threads in it (absent = 1)
+    P["fmt"] = "strace"
+
+    def setcwd(g, path, flush=True):
+        cwd[g] = path
+        if flush and g in deferred:
+            for nm, rel, rok, err in deferred.pop(g): record(nm, join(path, rel), rok, err, None)
+
+    def drop_deferred(g, pid):
+        for nm, rel, rok, err in deferred.pop(g, ()):
+            st["relative_unresolved"] += 1; P["unres"][("cwd", exe.get(pid, "?"), "")] += 1
+
+    def record(name, path, rok, err, fdann):
+        if path.startswith("/cvmfs/") or path == "/cvmfs":
+            if rok: ok[path] = None
+            elif err == "ENOENT": enoent.add(path)
+            elif err: maybe.setdefault(path, err)
+        elif rok and not path.startswith(("/proc/", "/sys/", "/dev/")):
+            outside.add(path)
+        if rok and fdann and fdann.startswith("/cvmfs/") and name in OPEN_NAMES:
+            if fdann not in ok: ok[fdann] = None; st["from_descriptor_path"] += 1
+
     for line in fh:
-        line = line.rstrip("\n")
-        if not line or line[0] in "+-": continue
-        m = RESUMED.match(line)
-        if m:
-            pid = m.group(1) or m.group(2) or "0"
-            p = pending.pop((pid, m.group(3)), None)
-            if p and m.group(4) not in ("?",) and int(m.group(4)) >= 0:
-                yield from emit(p[0], p[1], pid, cwd, stats)
-            continue
-        m = LINE.match(line)
-        if not m: continue
-        pid = m.group(1) or m.group(2) or "0"
-        name, rest = m.group(3), m.group(4)
-        if name not in AT_NAMES and name not in PLAIN_NAMES: continue
-        pre, path = first_string(rest)
-        if path is None: continue
-        if name in AT_NAMES and pre and "AT_FDCWD" not in pre and not path.startswith("/"):
-            stats["dirfd_relative_skipped"] += 1; continue
-        if rest.rstrip().endswith("<unfinished ...>"):
-            pending[(pid, name)] = (name, path); continue
+        if not line or line[0] in "+-\n": continue
+        c0 = line[0]
+        if c0.isdigit():
+            sp = line.find(" ")
+            if sp < 0: continue
+            pid, body = line[:sp], line[sp:].strip()
+        elif c0 == "[":
+            m = PIDBR.match(line)
+            if not m: continue
+            pid, body = m.group(1), m.group(2).rstrip()
+        else:
+            pid, body = "0", line.rstrip()
+        if body.startswith("<... "):
+            m = RESUMED.match(body)
+            if not m or m.group(1) not in INTEREST: continue
+            p = pending.pop(pid, None)
+            if p is None or p[0] != m.group(1): st["resumed_without_start"] += 1; continue
+            name, rest = p[0], p[1] + m.group(2)
+            st["joined"] += 1
+        else:
+            i = body.find("(")
+            if i <= 0:
+                if body.startswith("+++ exited") or body.startswith("+++ killed"):      # the thread is gone: forget its state
+                    g = grp.pop(pid, pid); exe.pop(pid, None); absdirs.pop(pid, None)
+                    n = members.get(g, 1) - 1
+                    if n <= 0: members.pop(g, None); cwd.pop(g, None); drop_deferred(g, pid)
+                    else: members[g] = n
+                continue
+            name, rest = body[:i], body[i + 1:]
+            if name not in INTEREST: continue
+            if rest.endswith(UNF):
+                pending[pid] = (name, rest[:-len(UNF)]); continue
+        is_at = name in AT_NAMES
         r = RET.search(rest)
-        if not r or r.group(1) == "?" or int(r.group(1)) < 0: continue
-        yield from emit(name, path, pid, cwd, stats)
+        if not r: continue
+        ret, fdann, err = r.group(1), r.group(2), r.group(3)
+        if ret == "?": continue
+        rok = ret[0] != "-"
+        args = rest[:r.start()]
+        g = grp.get(pid, pid)
 
+        if name in CLONE_NAMES:
+            if rok and ret != "0":
+                child = ret                            # its first lines may stand BEFORE this one (the parent's call returns later)
+                if child not in exe and pid in exe: exe[child] = exe[pid]
+                if "CLONE_FS" in args:                 # a thread: one working directory for the whole group
+                    st["threads"] += 1
+                    grp[child] = g; members[g] = members.get(g, 1) + 1
+                    waiting = deferred.pop(child, None)
+                    if waiting:
+                        if g in cwd:
+                            for nm, rel, rok2, err2 in waiting: record(nm, join(cwd[g], rel), rok2, err2, None)
+                        else: deferred.setdefault(g, []).extend(waiting)
+                else:
+                    st["processes"] += 1
+                    if child not in cwd and g in cwd: setcwd(child, cwd[g])
+            continue
+        if name == "getcwd":
+            if rok:
+                b, e, s, cut = next_string(args)
+                if s and s.startswith("/") and not cut: setcwd(g, s)
+            continue
+        if name == "fchdir":
+            if rok:
+                drop_deferred(g, pid)
+                m = FDARG.match(args.strip())
+                if m and m.group(2) and m.group(2).startswith("/"): setcwd(g, m.group(2), flush=False)
+                else: cwd.pop(g, None); st["fchdir_without_path"] += 1
+            continue
 
-def emit(name, path, pid, cwd, stats):
-    if not path.startswith("/"):
-        base = cwd.get(pid)
-        if base is None: stats["relative_skipped"] += 1; return
-        path = base + "/" + path
-    if name == "chdir": cwd[pid] = path
-    yield path
-
-
-def read_inputs(files, stats):
-    paths = []
-    for f in files:
-        op = gzip.open if f.endswith(".gz") else open
-        with op(f, "rt", errors="replace") as fh:
-            first = fh.readline(); fh.seek(0)
-            plain = first.startswith("/") and "(" not in first
-            if plain:
-                for l in fh:
-                    l = l.rstrip("\n")
-                    if l: paths.append(l)
+        b, e, path, cut = next_string(args)
+        if path is None: continue
+        pre = args[:b]
+        base, kind = None, "abs"
+        if name in ("symlink", "symlinkat"):
+            # symlink(target, linkpath) / symlinkat(target, newdirfd, linkpath): remember links made outside /cvmfs that point into it
+            b2, e2, lpath, cut2 = next_string(args, e + 1)
+            if lpath is None or not rok: continue
+            if not lpath.startswith("/"):
+                mid = args[e + 1:b2].strip().lstrip(",").strip()
+                m = DIRFD.match(mid) if mid else None
+                if m and m.group(2) and m.group(2).startswith("/"): lpath = join(m.group(2), lpath)
+                elif (not m or m.group(1) == "AT_FDCWD") and g in cwd: lpath = join(cwd[g], lpath)
+                else: st["symlink_unresolved"] += 1; continue
+            if not lpath.startswith("/cvmfs/"):
+                links.setdefault(lpath, set()).add(path)
+            continue
+        if is_at and pre:
+            m = DIRFD.match(pre)
+            if m:
+                if m.group(1) == "AT_FDCWD":
+                    ann = m.group(2)
+                    if ann and ann.startswith("/") and cwd.get(g) != ann: setcwd(g, ann)
+                    kind, base = "cwd", cwd.get(g)
+                else:
+                    ann = m.group(2)
+                    kind, base = "dirfd", (ann if ann and ann.startswith("/") else None)
             else:
-                paths.extend(parse_strace(fh, stats))
-    return paths
+                kind = "dirfd"
+        else:
+            kind, base = "cwd", cwd.get(g)
+        if path == "":
+            st["empty_path"] += 1; continue
+        if path[0] != "/":
+            if base is None:
+                if kind == "cwd":
+                    deferred.setdefault(g, []).append((name, path, rok, err)); st["relative_deferred"] += 1
+                    if name == "chdir" and rok: drop_deferred(g, pid); cwd.pop(g, None)
+                else:
+                    st["dirfd_unresolved"] += 1
+                    P["unres"][("dirfd", exe.get(pid, "?"), "|".join(absdirs.get(pid, ())))] += 1
+                continue
+            path = join(base, path)
+            st["relative_resolved"] += 1
+        if name == "chdir" and rok:
+            drop_deferred(g, pid); setcwd(g, path, flush=False)
+        elif name in ("execve", "execveat") and rok:
+            exe[pid] = os.path.basename(path)
+        elif rok and name in OPEN_NAMES and "O_DIRECTORY" in args[e:] and path.startswith("/cvmfs/"):
+            d = absdirs.setdefault(pid, [])
+            if len(d) < 4 and path not in d: d.append(path)
+            if "O_PATH" not in args[e:]:               # a descriptor that can be read: the job may have listed this directory
+                P["opendirs"].setdefault(fdann if fdann and fdann.startswith("/cvmfs/") else path, None)
+        record(name, path, rok, err, fdann)
+        if rok and name in ("readlink", "readlinkat") and not path.startswith(("/cvmfs/", "/proc/", "/dev/", "/sys/")):
+            b2, e2, tgt, cut2 = next_string(args, e + 1)
+            if tgt is not None:
+                if cut2: st["readlink_result_cut"] += 1
+                else: links.setdefault(path, set()).add(tgt)
+
+    for pid, (name, text) in pending.items():        # an execve from a thread is resumed under the leader's pid: keep its path
+        if name in ("execve", "execveat"):
+            b, e, path, cut = next_string(text)
+            if path and path.startswith("/cvmfs/"): maybe.setdefault(path, "UNFINISHED"); st["execve_unfinished_kept"] += 1
+    for g in list(deferred): drop_deferred(g, g)
+    st["pending_at_end"] = len(pending)
+
+
+def through_links(P):
+    """Paths under /cvmfs that the job reached through a symbolic link it made or read outside /cvmfs. -> (reached, targets)"""
+    links = {l: ts for l, ts in P["links"].items()}
+    reached, targets = {}, {}
+    def expand(l, t):
+        return t if t.startswith("/") else join(os.path.dirname(l) or "/", t)
+    into = {}
+    for l, ts in links.items():
+        for t in ts:
+            a = os.path.normpath(expand(l, t))
+            if a.startswith("/cvmfs/"): into.setdefault(l, set()).add(a); targets[a] = None
+    if into:
+        for p in P["outside"]:
+            q = p
+            for _ in range(8):                      # a few links deep at most
+                hit = None
+                i = len(q)
+                while i > 0:
+                    pre = q[:i]
+                    if pre in into: hit = (pre, i); break
+                    i = q.rfind("/", 0, i)
+                if not hit: break
+                pre, i = hit
+                q = sorted(into[pre])[0] + q[i:]
+                if q.startswith("/cvmfs/"): reached[q] = None; break
+    return reached, targets
+
+
+def open_any(f):
+    """(file handle, process or None) for plain, .gz or .zst text."""
+    if f.endswith(".gz"): return gzip.open(f, "rt", errors="surrogateescape"), None
+    if f.endswith(".zst"):
+        pr = subprocess.Popen(["zstd", "-dc", "--", f], stdout=subprocess.PIPE, text=True, errors="surrogateescape", bufsize=1 << 20)
+        return pr.stdout, pr
+    return open(f, "rt", errors="surrogateescape"), None
+
+
+def parse_file(f, cachedir=None):
+    """One input -> parsed dict (see new_parsed). Cached per (path, size, mtime) under cachedir."""
+    key = None
+    if cachedir:
+        s = os.stat(f)
+        key = os.path.join(cachedir, hashlib.sha1(f"{os.path.abspath(f)}|{s.st_size}|{int(s.st_mtime)}|{PARSER_VERSION}".encode()).hexdigest()[:20] + ".pickle")
+        if os.path.exists(key):
+            try:
+                with open(key, "rb") as fh: return pickle.load(fh)
+            except Exception: pass
+    P = new_parsed()
+    fh, pr = open_any(f)
+    with fh:
+        first = fh.readline()
+        if first.startswith("/") and "(" not in first:
+            for l in itertools.chain([first], fh):
+                l = l.rstrip("\n")
+                if not l: continue
+                if l.startswith("/cvmfs/"): P["ok"][l] = None
+                else: P["outside"].add(l)
+        else:
+            parse_strace(itertools.chain([first], fh), P)
+    if pr is not None and pr.wait() != 0: raise SystemExit(f"mklist.py: zstd failed on {f}")
+    if key:
+        os.makedirs(cachedir, exist_ok=True)
+        with open(key + ".tmp", "wb") as fh: pickle.dump(P, fh, protocol=4)
+        os.replace(key + ".tmp", key)
+    return P
+
+
+def read_inputs(files, stats=None, cachedir=None):
+    """All successful /cvmfs paths of the inputs, in order (kept for callers that want only that; main() uses parse_file)."""
+    out = []
+    for f in files:
+        P = parse_file(f, cachedir)
+        out.extend(P["ok"])
+        if stats is not None: stats.update(P["stats"])
+    return out
 
 
 class Walker:
     """Physical path resolution with cached lstat/readlink; emits every symlink on the way (rec: (kind, size, ino, target))."""
-    def __init__(self, cache):
-        self.cache, self.memo, self.nlookup = cache, {}, 0
+    def __init__(self, cache, offline=False, ls=None):
+        self.cache, self.memo, self.nlookup, self.offline = cache, {}, 0, offline
+        self.ls, self.nlist = ({} if ls is None else ls), 0
+    def listdir(self, d):
+        """Direct children of d as [[name, kind]] (kind f, l, d, o from the directory entry: no lstat), or None. ONE directory
+        read, cached; never a descent. main() calls it only for directories the traced job itself opened as directories."""
+        r = self.ls.get(d, 0)
+        if r != 0: return r
+        if self.offline: return None
+        self.nlist += 1
+        try:
+            with os.scandir(d) as it:
+                r = sorted([e.name, "l" if e.is_symlink() else "d" if e.is_dir(follow_symlinks=False) else "f" if e.is_file(follow_symlinks=False) else "o"]
+                           for e in it)
+        except OSError:
+            r = None
+        self.ls[d] = r
+        return r
     def lst(self, p):
         r = self.cache.get(p, 0)
         if r != 0: return r
+        if self.offline: return None
         self.nlookup += 1
         try:
             st = os.lstat(p)
@@ -206,14 +476,15 @@ class Walker:
         if real is None: return None, []
         k = self.lst(real)
         out, seen = [], set()
-        for e in em + [(real, k[0])]:
+        for e in em + [(real, k[0] if k else "o")]:
             if e not in seen: seen.add(e); out.append(e)
         return real, out
 
 
-def counters(path, cache):
+def counters(path, cache, offline=False):
     """catalog counters of the catalog that holds path: dict or None. One `attr` lookup per directory, cached."""
     if path in cache: return cache[path]
+    if offline: return None
     try:
         out = subprocess.run(["attr", "-q", "-g", "catalog_counters", path], capture_output=True, text=True, timeout=120)
         d = dict(m.groups() for m in (re.match(r"^(\w+)[:,]\s*(.*)$", l) for l in out.stdout.splitlines()) if m)
@@ -233,23 +504,29 @@ def own_catalog(path, c):
     return c["mount"].rstrip("/") == rel.rstrip("/")
 
 
-def human(b):
-    return "unknown" if b is None else f"{b / 1e9:.2f} GB"
+def under(q, x):
+    """q is x or inside x (x a whole path component: /a/cuda does not hold /a/cuda-compatible-runtime)."""
+    return q == x or q.startswith(x + "/")
 
 
 def main():
     ap = argparse.ArgumentParser(description="strace outputs -> per-layer lists for build.sh (see the header of this file)")
-    ap.add_argument("traces", nargs="+", help="strace outputs or path lists (gzip ok); with --explain: /cvmfs paths")
+    ap.add_argument("traces", nargs="+", help="strace outputs or path lists (.gz, .zst ok); with --explain: /cvmfs paths")
     ap.add_argument("-o", "--outdir", default="/tmp/%s/ocx-lists/out" % os.environ.get("USER", "user"))
-    ap.add_argument("-x", "--exclude", action="append", default=[], metavar="PREFIX", help="leave out every path chain with this prefix (repeatable)")
+    ap.add_argument("-x", "--exclude", action="append", default=[], metavar="PREFIX", help="leave out this file or directory and what is in it (repeatable; a whole path component)")
+    ap.add_argument("--no-default-excludes", action="store_true", help="keep the paths of DEFAULT_EXCLUDES (container images, nightly repositories)")
     ap.add_argument("--max-gb", type=float, default=45.0, help="cap on the total (traced + whole dirs of known size), default 45")
     ap.add_argument("--max-dirs", type=int, default=300, help="cap on whole/sibling directories outside the named releases, default 300")
+    ap.add_argument("--max-named", type=int, default=3, help="cap on named release directories taken whole (Athena, AthenaExternals, CMSSW), default 3")
     ap.add_argument("--layer-gb", type=float, default=8.5, help="warn when a layer is larger (default 8.5)")
     ap.add_argument("--small-gb", type=float, default=1.0, help="whole-small rule: packages below this size are taken whole (default 1)")
-    ap.add_argument("--cache", default="/tmp/%s/ocx-lists/statcache.json" % os.environ.get("USER", "user"), help="lstat/readlink/counters cache (reused between runs)")
+    ap.add_argument("--cache", default="/tmp/%s/ocx-lists/statcache.json" % os.environ.get("USER", "user"), help="lstat/readlink/counters cache (reused between runs); parsed traces are cached next to it in parsed/")
+    ap.add_argument("--no-parse-cache", action="store_true", help="read every trace again")
+    ap.add_argument("--offline", action="store_true", help="no file system lookup at all: answer from --cache only (tests)")
     ap.add_argument("--arch", help="override the architecture read from the paths")
     ap.add_argument("--no-counters", action="store_true", help="do not call attr: every directory size is unknown")
     ap.add_argument("--no-rules", action="store_true", help="traced files only: ignore the whole/sibling rules (for comparison with a plain trace total)")
+    ap.add_argument("--no-listed-dirs", action="store_true", help="do not add the direct children of directories the job opened as directories (rule listed-by-job)")
     ap.add_argument("--explain", action="store_true", help="print the symlink chain of each given path and exit")
     a = ap.parse_args()
 
@@ -258,14 +535,17 @@ def main():
         try: cache = json.load(open(a.cache))
         except Exception: cache = {}
     ccache = cache.setdefault("__counters__", {})
-    lcache = {k: v for k, v in cache.items() if k != "__counters__"}
-    W = Walker(lcache)
+    lscache = cache.setdefault("__ls__", {})
+    lcache = {k: v for k, v in cache.items() if k not in ("__counters__", "__ls__")}
+    W = Walker(lcache, a.offline, lscache)
 
     def save():
+        if a.offline: return
         os.makedirs(os.path.dirname(a.cache) or ".", exist_ok=True)
-        lcache["__counters__"] = ccache
-        json.dump(lcache, open(a.cache + ".tmp", "w")); os.replace(a.cache + ".tmp", a.cache)
-        lcache.pop("__counters__", None)
+        lcache["__counters__"] = ccache; lcache["__ls__"] = lscache
+        with open(a.cache + ".tmp", "w") as fh: json.dump(lcache, fh)
+        os.replace(a.cache + ".tmp", a.cache)
+        lcache.pop("__counters__", None); lcache.pop("__ls__", None)
 
     if a.explain:
         for p in a.traces:
@@ -276,18 +556,33 @@ def main():
                 print(f"   {k}  {q}" + (f"  -> {W.lst(q)[3]}" if k == "l" else ""))
         save(); return 0
 
+    for f in a.traces:
+        if not os.path.isfile(f): print(f"mklist.py: cannot read {f}", file=sys.stderr); return 2
+    cachedir = None if (a.no_parse_cache or a.offline) else os.path.join(os.path.dirname(os.path.abspath(a.cache)), "parsed")
     stats = collections.Counter()
-    raw = read_inputs(a.traces, stats)
-    stats["trace_paths"] = len(raw)
-    origins, seen = [], set()
-    for p in raw:
-        if not (p.startswith("/cvmfs/") or p == "/cvmfs"): stats["outside_cvmfs"] += 1; continue
-        if p in seen: continue
-        seen.add(p); origins.append(p)
+    parsed = [parse_file(f, cachedir) for f in a.traces]
+
+    # origins: (path, first input that has it, evidence); strong ones first within each input
+    first, origins, per = {}, [], [collections.Counter() for _ in parsed]
+    enoent, unres, outside = set(), collections.Counter(), collections.Counter()
+    for ti, P in enumerate(parsed):
+        stats.update(P["stats"]); unres.update(P["unres"])
+        reached, targets = through_links(P) if P["links"] else ({}, {})
+        per[ti]["ok_paths"] = len(P["ok"])
+        stats["reached_through_outside_links"] += len(reached); stats["outside_link_targets"] += len(targets)
+        for group, ev in ((P["ok"], "ok"), (reached, "ok"), (targets, "LINKTARGET"), (P["maybe"], None)):
+            for p in group:
+                if p == "/cvmfs" or p in first: continue
+                first[p] = ti; origins.append((p, ti, ev or P["maybe"][p]))
+        enoent |= P["enoent"]
+        for p in P["outside"]:
+            c = p.split("/")
+            outside["/" + "/".join(c[1:3])] += 1
+        stats["outside_cvmfs"] += len(P["outside"])
     stats["distinct_origins"] = len(origins)
 
     # architecture from the paths (never fixed in this script)
-    nx = sum(1 for p in origins if re.search(r"x86_64|amd64", p)); na = sum(1 for p in origins if re.search(r"aarch64|arm64", p))
+    nx = sum(1 for p, _, _ in origins if re.search(r"x86_64|amd64", p)); na = sum(1 for p, _, _ in origins if re.search(r"aarch64|arm64", p))
     arch = a.arch or ("x86_64" if nx >= na else "aarch64")
     if nx and na and min(nx, na) > 0.02 * (nx + na):
         print(f"WARNING: paths of both architectures (x86_64/amd64: {nx}, aarch64/arm64: {na}); using {arch}; pass --arch to force", file=sys.stderr)
@@ -300,65 +595,81 @@ def main():
         return "other"
 
     # resolve every origin -> chain of (path, kind)
-    chains, skipped = [], []
-    for o in origins:
+    chains, skipped, absent = [], [], set()
+    for o, ti, ev in origins:
         real, chain = W.resolve(o)
-        if real is None: skipped.append(o); continue
+        if real is None and ev != "ok": absent.add(o)  # a failed call (EROFS, ENOTDIR, ...) on a path that is not there
+        if real is None and ev == "ENOTDIR":           # a component is a file: that file exists
+            q = o
+            while real is None and q.count("/") > 2:
+                q = os.path.dirname(q); real, chain = W.resolve(q)
+            if real is not None: stats["enotdir_ancestor_kept"] += 1
+        if real is None:
+            if ev == "ok": skipped.append(o)
+            else: stats["failed_call_path_absent"] += 1
+            continue
+        if ev not in ("ok",): stats["kept_from_failed_call_" + ev] += 1
         chain = [(q, k) for q, k in chain if q.startswith("/cvmfs/")]
         if not chain: continue
-        chains.append((o, "generator" if gen_re.search(o) else None, chain))
+        chains.append((o, "generator" if gen_re.search(o) else None, chain, ti))
+    enoent -= (set(first) - absent)                    # ENOENT list: never a path that some call or the lookup showed to exist
     save()
     layers = [n for n, _ in LAYERS]
 
     # exclusions: a chain with any path under a prefix is dropped as a whole (a link to an excluded file would dangle)
-    excl_report = {x: dict(chains=0, files=set(), bytes=0, links=0) for x in a.exclude}
+    excl = ([] if a.no_default_excludes else [(x, why) for x, why in DEFAULT_EXCLUDES]) + [(x.rstrip("/"), "given with -x") for x in a.exclude]
+    xs = [x for x, _ in excl]
+    excl_report = {x: dict(chains=0, files=set(), bytes=0, links=0) for x in xs}
     kept, attributed = [], set()
-    for o, ly, chain in chains:
-        hit = next((x for x in a.exclude if any(q == x.rstrip("/") or q.startswith(x) for q, _ in chain)), None)
-        if hit is None: kept.append((o, ly, chain)); continue
+    for o, ly, chain, ti in chains:
+        hit = next((x for x in xs if any(under(q, x) for q, _ in chain)), None)
+        if hit is None: kept.append((o, ly, chain, ti)); continue
         e = excl_report[hit]; e["chains"] += 1
         for q, k in chain:
             if k == "f" and q not in attributed: e["files"].add(q); attributed.add(q)
             elif k == "l": e["links"] += 1
-    kept_files = {q for _, _, ch in kept for q, k in ch if k == "f"}
+    kept_files = {q for _, _, ch, _ in kept for q, k in ch if k == "f"}
     for x, e in excl_report.items():
         e["files"] -= kept_files                       # a file still wanted through another path is not removed
         e["bytes"] = sum((W.lst(q) or [0, 0])[1] for q in e["files"])
 
     # claim entries by layer (in layer order); whole/sibling rules
-    entries = {}                                       # path -> (kind, layer)
-    wholes, sibs, ext_pending = {}, {}, {}
+    entries, src = {}, {}                              # path -> (kind, layer); path -> first input
+    wholes, sibs, ext_pending, dsrc = {}, {}, {}, {}
     rules = [] if a.no_rules else [(r, re.compile(r["pat"])) for r in RULES]
     order = sorted(range(len(kept)), key=lambda i: (kept[i][1] is None, i))   # generator chains claim first
+    def dmark(d, ti):
+        if ti < dsrc.get(d, 1 << 30): dsrc[d] = ti
     for i in order:
-        o, gly, chain = kept[i]
+        o, gly, chain, ti = kept[i]
         for q, k in chain:
             ly = gly or layer_of(q)
             if q not in entries: entries[q] = (k, ly)
+            if ti < src.get(q, 1 << 30): src[q] = ti
+            if k != "f": continue                      # only a regular file inside a directory triggers a rule
             for r, rx in rules:
-                if k == "l" or (k == "d" and r["mode"] != "whole"): continue   # a directory alone triggers only the named-release rules
                 m = rx.match(q)
                 if not m: continue
                 mode = r["mode"]
                 if mode == "siblings":
                     d = os.path.dirname(q)
-                    sibs.setdefault(d, (ly, r["name"]))
+                    sibs.setdefault(d, (ly, r["name"])); dmark(d, ti)
                     break
                 d = m.group(1)
                 if mode == "pydir":
                     if os.path.basename(d) in r["skip"] or not W.is_dir(d): continue
-                    wholes.setdefault(d, (ly, r["name"], r)); break
+                    wholes.setdefault(d, (ly, r["name"], r)); dmark(d, ti); break
                 if mode == "whole":
-                    wholes.setdefault(d, (ly, r["name"], r)); break
+                    wholes.setdefault(d, (ly, r["name"], r)); dmark(d, ti); break
                 if mode == "whole-small":
                     if m.group(2) in r["traced_only"]: continue
-                    ext_pending.setdefault(d, (ly, r["name"], r)); break
+                    ext_pending.setdefault(d, (ly, r["name"], r)); dmark(d, ti); break
                 break
 
     # sizes of directories from catalog counters (explicit single lookups); decide whole-small
     def dir_size(d, r):
         """-> dict(regular, symlink, dirs, bytes, how)"""
-        c = None if a.no_counters else counters(d, ccache)
+        c = None if a.no_counters else counters(d, ccache, a.offline)
         if c and own_catalog(d, c):
             return dict(regular=c["regular"], symlink=c["symlink"], dirs=c["dirs"], bytes=c["bytes"], how="exact")
         if c and r and r.get("bound"):
@@ -369,36 +680,80 @@ def main():
         if s["how"] == "exact" and s["bytes"] < a.small_gb * 1e9: wholes.setdefault(d, (ly, name, r))
         else: stats["cms_pkg_traced_only"] += 1
     # exclusion applies to whole/sibling directories too
-    def excluded(d): return any(d == x.rstrip("/") or d.startswith(x) for x in a.exclude)
+    def excluded(d): return any(under(d, x) for x in xs)
     for d in [d for d in wholes if excluded(d)]: del wholes[d]
     for d in [d for d in sibs if excluded(d)]: del sibs[d]
     # outermost directory wins
-    def nested(d, group): return any(d != o and d.startswith(o + "/") for o in group)
-    for d in [d for d in wholes if nested(d, wholes)]: del wholes[d]
-    for d in [d for d in sibs if nested(d, wholes)]: del sibs[d]
+    def inside_whole(q, strict=False):
+        d = os.path.dirname(q) if strict else q
+        while len(d) > 1:
+            if d in wholes: return True
+            d = os.path.dirname(d)
+        return False
+    for d in [d for d in wholes if inside_whole(d, strict=True)]: del wholes[d]
+    for d in [d for d in sibs if inside_whole(d)]: del sibs[d]
     whole_info = {d: dir_size(d, r) for d, (ly, n, r) in wholes.items()}
     sib_info = {d: dir_size(d, None) for d in sibs}
     save()
 
     # drop entries covered by a whole dir (anything inside) or a sibling dir (direct non-directory children)
-    wl = sorted(wholes, key=len)
     def covered(q, k):
-        if any(q == d or q.startswith(d + "/") for d in wl): return True
+        if inside_whole(q): return True
         return k != "d" and os.path.dirname(q) in sibs
     entries = {q: v for q, v in entries.items() if not covered(q, v[0])}
 
-    # per layer counts and bytes (unique inodes)
-    per = {n: dict(files=0, links=0, dirs=0, bytes=0) for n in layers}
+    # rule listed-by-job: a directory that the job opened as a directory may have been listed (python's import system, cling's
+    # library search, shell globs, find), and a listing with fewer names is a difference that no failed call shows (check.sh
+    # cannot see it). Its direct children are added BY NAME: regular files as files, symbolic links as links (not followed:
+    # the target of a link nobody used is not copied, the link dangles and an open of it fails as a missing file would),
+    # sub-directories as empty directory entries. One directory read per such directory, one lstat per added file; no descent.
+    listed, added = {}, {}
+    if not (a.no_listed_dirs or a.no_rules):
+        cand = {}
+        for ti, P in enumerate(parsed):
+            for d in P.get("opendirs", ()): cand.setdefault(d, ti)
+        for d, ti in sorted(cand.items(), key=lambda kv: (kv[1], kv[0])):
+            real, _ = W.resolve(d)
+            if real is None or not real.startswith("/cvmfs/") or real in listed or not W.is_dir(real): continue
+            if excluded(real) or inside_whole(real): continue
+            kids = W.listdir(real)
+            if kids is None: stats["listed_dir_unreadable"] += 1; continue
+            ly = entries[real][1] if real in entries else layer_of(real)
+            c = collections.Counter()
+            for nm, k in kids:
+                q = real + "/" + nm
+                c["all_" + k] += 1
+                if q in entries or excluded(q): continue
+                if k == "d":
+                    if q in wholes or q in sibs: continue
+                elif real in sibs: continue
+                if k == "f":
+                    rec = W.lst(q)
+                    if not rec or rec[0] != "f": continue
+                    c["bytes"] += rec[1]
+                entries[q] = (k, ly); src[q] = ti; added[q] = k; c["new_" + k] += 1
+            listed[real] = (ly, ti, c)
+        save()
+    lsum = collections.Counter()
+    for d, (ly, ti, c) in listed.items():
+        lsum.update(c); lsum["n"] += 1; lsum["incomplete"] += bool(c["new_f"] + c["new_l"] + c["new_d"] + c["new_o"])
+
+    # per layer counts and bytes (unique inodes); per input: what it added
+    perl = {n: dict(files=0, links=0, dirs=0, bytes=0) for n in layers}
     inos = set()
-    for q, (k, ly) in entries.items():
-        P = per[ly]
+    for q in sorted(entries, key=lambda q: (src.get(q, 0), q)):
+        k, ly = entries[q]
+        L, T = perl[ly], per[src.get(q, 0)]
         if k == "f":
-            ino = W.lst(q)[2]
-            P["files"] += 1
-            if ino not in inos: inos.add(ino); P["bytes"] += W.lst(q)[1]
-        elif k == "l": P["links"] += 1
-        elif k == "d": P["dirs"] += 1
-        else: P["files"] += 1
+            rec = W.lst(q); ino = rec[2]
+            L["files"] += 1; T["files"] += 1
+            if ino not in inos: inos.add(ino); L["bytes"] += rec[1]; T["bytes"] += rec[1]
+        elif k == "l": L["links"] += 1; T["links"] += 1
+        elif k == "d": L["dirs"] += 1; T["dirs"] += 1
+        else: L["files"] += 1; T["files"] += 1
+    for p, ti, ev in origins: per[ti]["new_paths"] += 1
+    for d in wholes: per[dsrc.get(d, 0)]["whole"] += 1
+    for d in sibs: per[dsrc.get(d, 0)]["siblings"] += 1
     wsum = {n: dict(n=0, bytes=0, unknown=0, files=0, bound=0) for n in layers}
     for d, (ly, nm, r) in wholes.items():
         s = whole_info[d]; w = wsum[ly]; w["n"] += 1
@@ -409,65 +764,102 @@ def main():
     for d, (ly, nm) in sibs.items():      # the catalog of a sibling dir covers its whole subtree, not only the children: never counted
         wsum[ly]["n"] += 1; wsum[ly]["unknown"] += 1
         if sib_info[d]["bytes"] is not None: sib_info[d]["how"] = "catalog of the subtree (upper bound for the children, not counted)"
-    total_bytes = sum(per[n]["bytes"] + wsum[n]["bytes"] for n in layers)
+    named = [d for d, (ly, nm, r) in wholes.items() if r.get("named") and r["mode"] == "whole"]
     counted = [d for d, (ly, nm, r) in wholes.items() if not r.get("named")] + list(sibs)
 
     # report
     L = []
     P = L.append
     P(f"architecture {arch}; inputs {', '.join(a.traces)}")
-    P(f"trace paths {stats['trace_paths']}, distinct under /cvmfs {stats['distinct_origins']}, outside /cvmfs {stats['outside_cvmfs']}, "
-      f"relative paths skipped {stats['relative_skipped']}, dirfd-relative skipped {stats['dirfd_relative_skipped']}, "
-      f"not existing {len(skipped)}; lstat lookups this run {W.nlookup}")
+    P(f"paths under /cvmfs shown to exist {stats['distinct_origins']} (not existing now: {len(skipped)}); kept from calls that failed with "
+      f"EINVAL {stats['kept_from_failed_call_EINVAL']}, ENOTDIR {stats['enotdir_ancestor_kept']}, other {sum(v for k, v in stats.items() if k.startswith('kept_from_failed_call_') and k[22:] not in ('EINVAL', 'ENOTDIR', 'LINKTARGET'))}; "
+      f"from descriptor paths {stats['from_descriptor_path']}; through links outside /cvmfs {stats['reached_through_outside_links']} "
+      f"(+{stats['kept_from_failed_call_LINKTARGET']} link targets); ENOENT under /cvmfs {len(enoent)}")
+    P(f"split calls joined {stats['joined']}; relative paths resolved {stats['relative_resolved']}, NOT resolved: {stats['relative_unresolved']} to the working directory, "
+      f"{stats['dirfd_unresolved']} to a descriptor (see unresolved.txt); successful paths outside /cvmfs {stats['outside_cvmfs']}; "
+      f"lstat lookups this run {W.nlookup}")
     P(f"{'layer':<16}{'files':>9}{'symlinks':>10}{'dirs':>8}{'traced GB':>11}  {'whole/sibling dirs':>19}{'known GB':>10}{'unknown':>9}{'layer GB':>10}")
     tot = collections.Counter()
     for n in layers:
-        p, w = per[n], wsum[n]
+        p, w = perl[n], wsum[n]
         if not (p["files"] or p["links"] or p["dirs"] or w["n"]): continue
         lg = (p["bytes"] + w["bytes"]) / 1e9
         P(f"{n:<16}{p['files']:>9}{p['links']:>10}{p['dirs']:>8}{p['bytes']/1e9:>11.2f}  {w['n']:>19}{w['bytes']/1e9:>10.2f}{w['unknown']:>9}{lg:>10.2f}"
           + (f"   (includes {w['bound']/1e9:.2f} GB upper bound: catalog covers all platforms)" if w["bound"] else "")
           + ("   WARNING: above --layer-gb" if lg > a.layer_gb else ""))
-        for k2, v in (("files", p["files"]), ("links", p["links"]), ("dirs", p["dirs"]), ("bytes", p["bytes"] + w["bytes"]), ("wdirs", w["n"]), ("unk", w["unknown"])): tot[k2] += v
-    P(f"{'TOTAL':<16}{tot['files']:>9}{tot['links']:>10}{tot['dirs']:>8}{'':>11}  {tot['wdirs']:>19}{'':>10}{tot['unk']:>9}{tot['bytes']/1e9:>10.2f}")
-    P(f"whole/sibling directories outside the named releases: {len(counted)} (cap {a.max_dirs}); total {tot['bytes']/1e9:.2f} GB (cap {a.max_gb:g}); "
-      f"{tot['unk']} directories of unknown size count 0")
-    if a.exclude:
-        P("exclusions (chains dropped; files and bytes = distinct real files not wanted through another path):")
-        for x, e in excl_report.items():
-            P(f"  {x}: {e['chains']} traced paths, {len(e['files'])} files, {e['links']} links, {e['bytes']/1e9:.3f} GB removed")
+        for k2, v in (("files", p["files"]), ("links", p["links"]), ("dirs", p["dirs"]), ("bytes", p["bytes"] + w["bytes"]), ("tbytes", p["bytes"]), ("wdirs", w["n"]), ("unk", w["unknown"])): tot[k2] += v
+    P(f"{'TOTAL':<16}{tot['files']:>9}{tot['links']:>10}{tot['dirs']:>8}{tot['tbytes']/1e9:>11.2f}  {tot['wdirs']:>19}{'':>10}{tot['unk']:>9}{tot['bytes']/1e9:>10.2f}")
+    P(f"named release directories taken whole: {len(named)} (cap {a.max_named}); whole/sibling directories outside them: {len(counted)} (cap {a.max_dirs}); "
+      f"total {tot['bytes']/1e9:.2f} GB (cap {a.max_gb:g}); {tot['unk']} directories of unknown size count 0")
+    if a.no_listed_dirs or a.no_rules: P("rule listed-by-job: off")
+    else:
+        P(f"rule listed-by-job: {lsum['n']} directories that the job opened as directories lie outside the whole directories; in {lsum['incomplete']} of them "
+          f"the traced entries were not all: added by name {lsum['new_f']} files ({lsum['bytes']/1e9:.3f} GB), {lsum['new_l']} symlinks (not followed), "
+          f"{lsum['new_d']} directory entries (in the counts above; dirs_listed.txt, listed_added.txt); directory reads this run {W.nlist}")
+    if excl_report:
+        P("left out (chains dropped; files and bytes = distinct real files not wanted through another path):")
+        for x, why in excl:
+            e = excl_report[x]
+            P(f"  {x}: {e['chains']} traced paths, {len(e['files'])} files, {e['links']} links, {e['bytes']/1e9:.3f} GB   [{why}]")
     over = []
     if tot["bytes"] > a.max_gb * 1e9: over.append(f"total {tot['bytes']/1e9:.2f} GB > --max-gb {a.max_gb:g}")
     if len(counted) > a.max_dirs: over.append(f"{len(counted)} whole/sibling directories > --max-dirs {a.max_dirs}")
+    if len(named) > a.max_named: over.append(f"{len(named)} named release directories > --max-named {a.max_named}: " + ", ".join(sorted(named)[:6]))
     if over:
         P("OVER CAP: " + "; ".join(over) + "; no lists written")
         print("\n".join(L)); return 3
 
     os.makedirs(a.outdir, exist_ok=True)
+    od = lambda n: os.path.join(a.outdir, n)
     for n in layers:
         qs = sorted(q for q, (k, ly) in entries.items() if ly == n)
-        if qs: open(os.path.join(a.outdir, n + ".list"), "w").write("\n".join(qs) + "\n")
+        if qs: open(od(n + ".list"), "w", errors="surrogateescape").write("\n".join(qs) + "\n")
         else:
-            try: os.remove(os.path.join(a.outdir, n + ".list"))
+            try: os.remove(od(n + ".list"))
             except OSError: pass
-    used = [n for n in layers if os.path.exists(os.path.join(a.outdir, n + ".list")) or wsum[n]["n"]]
-    open(os.path.join(a.outdir, "layers.txt"), "w").write("\n".join(used) + "\n")
+    used = [n for n in layers if os.path.exists(od(n + ".list")) or wsum[n]["n"]]
+    open(od("layers.txt"), "w").write("\n".join(used) + "\n")
     def fmt(v): return "unknown" if v is None else str(v)
-    with open(os.path.join(a.outdir, "dirs_whole.txt"), "w") as f:
+    with open(od("dirs_whole.txt"), "w") as f:
         f.write("# layer\tdir\trule\tregular\tsymlinks\tdirs\tbytes\tsize\n")
         for d in sorted(wholes, key=lambda d: (layers.index(wholes[d][0]), d)):
             ly, nm, r = wholes[d]; s = whole_info[d]
             f.write(f"{ly}\t{d}\t{nm}\t{fmt(s['regular'])}\t{fmt(s['symlink'])}\t{fmt(s['dirs'])}\t{fmt(s['bytes'])}\t{s['how']}\n")
-    with open(os.path.join(a.outdir, "dirs_siblings.txt"), "w") as f:
+    with open(od("dirs_siblings.txt"), "w") as f:
         f.write("# layer\tdir\trule\tregular\tsymlinks\tdirs\tbytes\tsize\n")
         for d in sorted(sibs, key=lambda d: (layers.index(sibs[d][0]), d)):
             ly, nm = sibs[d]; s = sib_info[d]
             f.write(f"{ly}\t{d}\t{nm}\t{fmt(s['regular'])}\t{fmt(s['symlink'])}\t{fmt(s['dirs'])}\t{fmt(s['bytes'])}\t{s['how']}\n")
-    open(os.path.join(a.outdir, "excludes.txt"), "w").write("".join(x + "\n" for x in a.exclude))
-    open(os.path.join(a.outdir, "arch.txt"), "w").write(arch + "\n")
-    open(os.path.join(a.outdir, "skipped.txt"), "w").write("".join(s + "\n" for s in skipped))
+    with open(od("dirs_listed.txt"), "w", errors="surrogateescape") as f:
+        f.write("# layer\tdir (opened as a directory by the job, not inside a whole directory)\tfiles\tsymlinks\tdirs\tadded files\tadded symlinks\tadded dirs\tadded bytes\tfirst input\n")
+        for d in sorted(listed, key=lambda d: (-listed[d][2]["bytes"], d)):
+            ly, ti, c = listed[d]
+            f.write(f"{ly}\t{d}\t{c['all_f'] + c['all_o']}\t{c['all_l']}\t{c['all_d']}\t{c['new_f'] + c['new_o']}\t{c['new_l']}\t{c['new_d']}\t{c['bytes']}\t{os.path.basename(a.traces[ti])}\n")
+    with open(od("listed_added.txt"), "w", errors="surrogateescape") as f:
+        f.write("# kind\tpath: list entries that exist only by rule listed-by-job (no call of the traced jobs named them)\n")
+        for q in sorted(added): f.write(f"{added[q]}\t{q}\n")
+    open(od("excludes.txt"), "w").write("".join(f"# {why}\n{x}\n" for x, why in excl))
+    with open(od("excluded_files.txt"), "w", errors="surrogateescape") as f:
+        f.write("# prefix\tbytes\tpath\n")
+        for x, _ in excl:
+            for q in sorted(excl_report[x]["files"]): f.write(f"{x}\t{(W.lst(q) or [0, 0])[1]}\t{q}\n")
+    open(od("arch.txt"), "w").write(arch + "\n")
+    open(od("skipped.txt"), "w", errors="surrogateescape").write("".join(s + "\n" for s in skipped))
+    with gzip.open(od("enoent.txt.gz"), "wt", errors="surrogateescape") as f:
+        for p in sorted(enoent): f.write(p + "\n")
+    with open(od("per_trace.txt"), "w") as f:
+        f.write("# input\tsuccessful /cvmfs paths in it\tpaths first seen in it (any evidence)\tnew files\tnew symlinks\tnew dirs\tnew bytes\tnew whole dirs\tnew sibling dirs\n")
+        for ti, t in enumerate(a.traces):
+            c = per[ti]
+            f.write(f"{t}\t{c['ok_paths']}\t{c['new_paths']}\t{c['files']}\t{c['links']}\t{c['dirs']}\t{c['bytes']}\t{c['whole']}\t{c['siblings']}\n")
+    with open(od("unresolved.txt"), "w", errors="surrogateescape") as f:
+        f.write("# calls\trelative to\tprogram\t/cvmfs directories the program opened (old traces: where its walk started)\n")
+        for (kind, prog, dirs), n in sorted(unres.items(), key=lambda kv: -kv[1]): f.write(f"{n}\t{kind}\t{prog}\t{dirs}\n")
+    with open(od("outside.txt"), "w", errors="surrogateescape") as f:
+        f.write("# distinct successful absolute paths outside /cvmfs (per input, summed), by top directories; /proc /sys /dev not counted\n")
+        for k, n in sorted(outside.items(), key=lambda kv: -kv[1]): f.write(f"{n}\t{k}\n")
     P(f"TOTAL_BYTES {tot['bytes']}")
-    open(os.path.join(a.outdir, "summary.txt"), "w").write("\n".join(L) + "\n")
+    open(od("summary.txt"), "w").write("\n".join(L) + "\n")
     print("\n".join(L)); print(f"lists written to {a.outdir}")
     return 0
 

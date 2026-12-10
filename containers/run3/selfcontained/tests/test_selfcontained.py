@@ -1,0 +1,433 @@
+#!/usr/bin/env python3
+"""Tests of mklist.py, check.sh and the layer script of build.sh. They touch neither /cvmfs nor the network:
+
+    python3 -I -B containers/run3/selfcontained/tests/test_selfcontained.py
+
+Each test is one defect found on the first real traces (2026-12-10, .pi/copy_scope_x86_64.md "How the lists were checked"),
+written as a known answer: a few strace lines, or a small tree of files and links, and the exact set that must come out.
+"""
+import gzip, importlib.util, io, json, os, subprocess, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SC = os.path.dirname(HERE)
+spec = importlib.util.spec_from_file_location("mklist", os.path.join(SC, "mklist.py"))
+mk = importlib.util.module_from_spec(spec); spec.loader.exec_module(mk)
+ENOENT = "-1 ENOENT (No such file or directory)"
+
+
+def wr(path, text):
+    with open(path, "w") as f: f.write(text)
+
+def rd(path):
+    with open(path) as f: return f.read()
+
+def wrz(path, text):
+    with gzip.open(path, "wt") as f: f.write(text)
+
+def rdz(path):
+    with gzip.open(path, "rt") as f: return f.read()
+
+def dump(obj, path):
+    with open(path, "w") as f: json.dump(obj, f)
+
+
+def parse(text):
+    P = mk.new_parsed()
+    mk.parse_strace(io.StringIO(text), P)
+    return P
+
+
+class Parser(unittest.TestCase):
+    def test_split_calls_between_threads(self):
+        """(f) unfinished/resumed pairs interleaved between three threads: joined per pid, nothing lost, nothing invented."""
+        P = parse(f'''100 openat(AT_FDCWD, "/cvmfs/r/a/one", O_RDONLY <unfinished ...>
+200 newfstatat(AT_FDCWD, "/cvmfs/r/a/two",  <unfinished ...>
+100 <... openat resumed>)           = 3
+300 readlink("/cvmfs/r/a/three",  <unfinished ...>
+200 <... newfstatat resumed>0x7ffd6dd7abd0, 0) = {ENOENT}
+300 <... readlink resumed>"target", 4096) = 6
+400 <... openat resumed>)           = 5
+500 access("/cvmfs/r/a/four", R_OK <unfinished ...>
+500 +++ killed by SIGKILL +++
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/a/one", "/cvmfs/r/a/three"})
+        self.assertEqual(P["enoent"], {"/cvmfs/r/a/two"})
+        self.assertEqual(P["stats"]["joined"], 3)
+        self.assertEqual(P["stats"]["resumed_without_start"], 1)
+
+    def test_descriptor_relative_with_y(self):
+        """(c) find names files relative to a descriptor that is a dup (never returned by an open): strace -y gives its path."""
+        P = parse(f'''10 execve("/usr/bin/find", ["find", "/cvmfs/r/tree"], 0x7ffe /* 3 vars */) = 0
+10 openat(AT_FDCWD</tmp/w>, "/cvmfs/r/tree", O_RDONLY|O_DIRECTORY) = 4</cvmfs/r/tree>
+10 newfstatat(5</cvmfs/r/tree>, "sub", {{st_mode=S_IFDIR|0755, st_size=4096, ...}}, AT_SYMLINK_NOFOLLOW) = 0
+10 openat(5</cvmfs/r/tree>, "sub", O_RDONLY|O_DIRECTORY <unfinished ...>
+10 <... openat resumed>)           = 6</cvmfs/r/tree/sub>
+10 newfstatat(7</cvmfs/r/tree/sub>, "leaf", {{st_mode=S_IFREG|0644, st_size=1, ...}}, 0) = 0
+10 newfstatat(7</cvmfs/r/tree/sub>, "gone", 0x7ffd, 0) = {ENOENT}
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/tree", "/cvmfs/r/tree/sub", "/cvmfs/r/tree/sub/leaf"})
+        self.assertEqual(P["enoent"], {"/cvmfs/r/tree/sub/gone"})
+        self.assertEqual(P["stats"]["dirfd_unresolved"], 0)
+
+    def test_descriptor_relative_old_trace_is_counted_not_silent(self):
+        """The same without -y cannot be resolved: every such call is counted and the program and its start directory named."""
+        P = parse(f'''10 execve("/usr/bin/find", ["find", "/cvmfs/r/tree"], 0x7ffe /* 3 vars */) = 0
+10 openat(AT_FDCWD, "/cvmfs/r/tree", O_RDONLY|O_DIRECTORY) = 4
+10 newfstatat(5, "sub", {{st_mode=S_IFDIR|0755, st_size=4096, ...}}, AT_SYMLINK_NOFOLLOW) = 0
+10 openat(5, "sub", O_RDONLY|O_DIRECTORY) = 6
+10 newfstatat(7, "leaf", {{st_mode=S_IFREG|0644, st_size=1, ...}}, 0) = 0
+10 newfstatat(7, "gone", 0x7ffd, 0) = {ENOENT}
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/tree"})
+        self.assertEqual(P["stats"]["dirfd_unresolved"], 4)
+        self.assertEqual(P["unres"][("dirfd", "find", "/cvmfs/r/tree")], 4)
+
+    def test_cwd_own_inherited_shared(self):
+        """(c) relative to the working directory: the pid's own chdir, inherited by a child, shared by a thread."""
+        P = parse('''1 chdir("/cvmfs/r/dir") = 0
+1 access("rel1", R_OK)             = 0
+1 clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7f) = 2
+2 readlink("rel2", 0x7ffd, 4096)   = -1 EINVAL (Invalid argument)
+2 chdir("sub")                     = 0
+2 execve("./prog", ["./prog"], 0x7ffe /* 1 var */) = 0
+1 access("rel3", F_OK)             = 0
+1 clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD, child_tid=0x7f, exit_signal=0, stack=0x7f, stack_size=0x7fff00}, 88) = 4
+4 chdir("/cvmfs/r/other")          = 0
+1 access("x", F_OK)                = 0
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/dir", "/cvmfs/r/dir/rel1", "/cvmfs/r/dir/sub", "/cvmfs/r/dir/sub/./prog",
+                                        "/cvmfs/r/dir/rel3", "/cvmfs/r/other", "/cvmfs/r/other/x"})
+        self.assertEqual(P["maybe"], {"/cvmfs/r/dir/rel2": "EINVAL"})
+        self.assertEqual(P["stats"]["relative_unresolved"], 0)
+
+    def test_child_lines_before_the_clone_returns(self):
+        """strace often prints the child's first calls before the parent's clone is resumed: they wait, they are not lost."""
+        P = parse('''1 chdir("/cvmfs/r/dir") = 0
+1 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>
+3 access("early", F_OK)            = 0
+1 <... clone resumed>, child_tidptr=0x7f) = 3
+3 access("late", F_OK)             = 0
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/dir", "/cvmfs/r/dir/early", "/cvmfs/r/dir/late"})
+
+    def test_cwd_from_getcwd_annotation_fchdir_and_unknown(self):
+        P = parse('''7 access("a", F_OK)               = 0
+7 getcwd("/cvmfs/r/g", 4096)       = 11
+7 access("b", F_OK)                = 0
+8 access("lost", F_OK)             = 0
+9 openat(AT_FDCWD</cvmfs/r/c>, "f", O_RDONLY) = 3</cvmfs/r/c/f>
+9 access("g", F_OK)                = 0
+9 fchdir(5</cvmfs/r/d>)            = 0
+9 access("h", F_OK)                = 0
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/g/a", "/cvmfs/r/g/b", "/cvmfs/r/c/f", "/cvmfs/r/c/g", "/cvmfs/r/d/h"})
+        self.assertEqual(P["stats"]["relative_unresolved"], 1)          # "lost": pid 8 never showed where it is
+        self.assertEqual(P["unres"][("cwd", "?", "")], 1)
+
+    def test_failed_calls(self):
+        """(e) ENOENT is remembered and never a path to copy; other failures say the path (or an ancestor) may exist."""
+        P = parse(f'''1 readlink("/cvmfs/r/file", 0x7ffd, 4096) = -1 EINVAL (Invalid argument)
+1 openat(AT_FDCWD, "/cvmfs/r/no", O_RDONLY) = {ENOENT}
+1 openat(AT_FDCWD, "/cvmfs/r/x.egg-info/entry_points.txt", O_RDONLY) = -1 ENOTDIR (Not a directory)
+1 mkdir("/cvmfs/r/__pycache__", 0777) = -1 EROFS (Read-only file system)
+1 openat(AT_FDCWD, "/cvmfs/r/both", O_RDONLY) = {ENOENT}
+1 openat(AT_FDCWD, "/cvmfs/r/both", O_RDONLY) = 3
+1 newfstatat(AT_FDCWD, "/cvmfs/r/killed",  <unfinished ...>
+''')
+        self.assertEqual(set(P["ok"]), {"/cvmfs/r/both"})
+        self.assertEqual(P["maybe"], {"/cvmfs/r/file": "EINVAL", "/cvmfs/r/x.egg-info/entry_points.txt": "ENOTDIR", "/cvmfs/r/__pycache__": "EROFS"})
+        self.assertEqual(P["enoent"], {"/cvmfs/r/no", "/cvmfs/r/both"})   # main() takes "both" out: it was seen to exist
+
+    def test_links_outside_cvmfs(self):
+        """(d) scram makes a link in the work area that points into the release: what is opened through it is a /cvmfs file."""
+        P = parse('''20 symlink("/cvmfs/r/objs", "/tmp/w/objs-base") = 0
+20 openat(AT_FDCWD, "/tmp/w/objs-base/b.obj", O_RDONLY) = 3
+20 openat(AT_FDCWD</tmp/w>, "/tmp/w/objs-base/a.obj", O_RDONLY) = 4</cvmfs/r/objs/a.obj>
+20 symlinkat("../../cvmfs/r/t2", AT_FDCWD</tmp/w>, "l2") = 0
+20 readlink("/tmp/w/l3", "/cvmfs/r/t3", 4096) = 11
+20 readlink("/tmp/w/l4", "/cvmfs/r/a/very/long/target/that/strace/c"..., 4096) = 80
+''')
+        self.assertIn("/cvmfs/r/objs/a.obj", P["ok"])                    # from the descriptor path strace printed
+        reached, targets = mk.through_links(P)
+        self.assertEqual(set(reached), {"/cvmfs/r/objs/b.obj", "/cvmfs/r/objs/a.obj", "/cvmfs/r/t3"})   # t3: the link itself was read, so its target is reached
+        self.assertEqual(set(targets), {"/cvmfs/r/objs", "/cvmfs/r/t2", "/cvmfs/r/t3"})
+        self.assertEqual(P["stats"]["readlink_result_cut"], 1)           # a cut result is counted, not used
+
+    def test_execve_from_a_thread(self):
+        """An execve from a thread is resumed under the leader's pid: the unfinished half still names the program."""
+        P = parse('''30 execve("/cvmfs/r/bin/tool", ["tool"], 0x7ffe /* 2 vars */ <unfinished ...>
+31 <... execve resumed>)           = 0
+''')
+        self.assertEqual(P["maybe"], {"/cvmfs/r/bin/tool": "UNFINISHED"})
+
+    def test_directories_opened_as_directories(self):
+        """For rule listed-by-job: O_DIRECTORY opens are remembered under the path of the descriptor; O_PATH ones are not."""
+        P = parse('''1 openat(AT_FDCWD</tmp/w>, "/cvmfs/r/view/lib", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 3</cvmfs/r/real/lib>
+1 openat(AT_FDCWD</tmp/w>, "/cvmfs/r/p", O_RDONLY|O_CLOEXEC|O_PATH|O_DIRECTORY) = 4</cvmfs/r/p>
+1 openat(AT_FDCWD, "/cvmfs/r/old", O_RDONLY|O_DIRECTORY) = 5
+1 openat(AT_FDCWD, "/cvmfs/r/O_DIRECTORY/file", O_RDONLY) = 6
+1 openat(AT_FDCWD, "/cvmfs/r/gone", O_RDONLY|O_DIRECTORY) = -1 ENOENT (No such file or directory)
+''')
+        self.assertEqual(set(P["opendirs"]), {"/cvmfs/r/real/lib", "/cvmfs/r/old"})
+
+    def test_names_that_are_not_ascii(self):
+        self.assertEqual(mk.unescape(r"/cvmfs/r/caf\303\251 \"q\""), '/cvmfs/r/café "q"')
+
+
+class Symlinks(unittest.TestCase):
+    def test_known_answer(self):
+        """(d) a path through a linked directory brings each link and its target: relative with .., absolute, chained."""
+        with tempfile.TemporaryDirectory() as T:
+            T = os.path.realpath(T)
+            os.makedirs(f"{T}/real/pkg/1.0/lib"); os.makedirs(f"{T}/view")
+            wr(f"{T}/real/pkg/1.0/lib/libx.so.1.2", "x")
+            os.symlink("libx.so.1.2", f"{T}/real/pkg/1.0/lib/libx.so")
+            os.symlink("1.0", f"{T}/real/pkg/current")
+            os.symlink("../real/pkg/current/lib", f"{T}/view/lib")
+            os.symlink(f"{T}/view", f"{T}/abs")
+            os.symlink("loop", f"{T}/loop")
+            W = mk.Walker({})
+            real, chain = W.resolve(f"{T}/abs/./lib//libx.so")
+            self.assertEqual(real, f"{T}/real/pkg/1.0/lib/libx.so.1.2")
+            self.assertEqual(real, os.path.realpath(f"{T}/abs/lib/libx.so"))
+            self.assertEqual(set(chain), {(f"{T}/abs", "l"), (f"{T}/view", "d"), (f"{T}/view/lib", "l"), (f"{T}/real/pkg/current", "l"),
+                                          (f"{T}/real/pkg/1.0", "d"), (f"{T}/real/pkg/1.0/lib", "d"),
+                                          (f"{T}/real/pkg/1.0/lib/libx.so", "l"), (f"{T}/real/pkg/1.0/lib/libx.so.1.2", "f")})
+            self.assertEqual(W.resolve(f"{T}/loop/x"), (None, []))
+            self.assertEqual(W.resolve(f"{T}/view/lib/../lib/libx.so.1.2")[0], real)      # .. after a link is physical
+            self.assertEqual(W.resolve(f"{T}/nothing/here"), (None, []))
+
+
+def fake_cache(files=(), links=(), dirs=(), start=1):
+    """A stat cache for --offline: parents of everything are directories."""
+    c, ino = {"/cvmfs": ["d", 0, 1, None]}, [start]
+    def parents(p):
+        d = os.path.dirname(p)
+        while len(d) > len("/cvmfs"):
+            if d not in c: ino[0] += 1; c[d] = ["d", 0, ino[0], None]
+            d = os.path.dirname(d)
+    for p, size in files: ino[0] += 1; c[p] = ["f", size, ino[0], None]; parents(p)
+    for p, t in links: ino[0] += 1; c[p] = ["l", 0, ino[0], t]; parents(p)
+    for p in dirs: ino[0] += 1; c[p] = ["d", 0, ino[0], None]; parents(p)
+    return c
+
+
+class EndToEnd(unittest.TestCase):
+    CMS = "/cvmfs/cms.cern.ch/el9_amd64_gcc12"
+    SFT = "/cvmfs/sft.cern.ch/lcg"
+
+    def run_mklist(self, T, traces, *opts, more=None):
+        C, S = self.CMS, self.SFT
+        cache = fake_cache(
+            files=[(f"{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so", 100),
+                   (f"{C}/external/cuda/12.2/lib64/libcudart.so.12.2.1", 700),
+                   (f"{C}/external/cuda-compatible-runtime/1.0/test/prog", 50),
+                   (f"{S}/releases/cuda/13.3.1/x86_64/lib/libbig.so", 5000),
+                   (f"{S}/releases/cudax/1.0/x86_64/lib/libkeep.so", 30),
+                   ("/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x/file.root", 1000),
+                   (f"{S}/releases/numpy/2.0/x86_64/lib/python3.13/site-packages/numpy/core.py", 10),
+                   ("/cvmfs/cms-ib.cern.ch/sw/x86_64/week1/etc/scramrc/links.db", 5),
+                   ("/cvmfs/cms.cern.ch/readlinked", 7), ("/cvmfs/cms.cern.ch/pkg.egg-info", 9), ("/cvmfs/cms.cern.ch/later", 11)],
+            links=[(f"{C}/external/cuda/12.2/lib64/libcudart.so.12", "libcudart.so.12.2.1"),
+                   (f"{S}/views/LCG_1/x86_64/lib/libbig.so", "../../../../releases/cuda/13.3.1/x86_64/lib/libbig.so"),
+                   (f"{S}/views/LCG_1/x86_64/lib/libkeep.so", "../../../../releases/cudax/1.0/x86_64/lib/libkeep.so")],
+            dirs=[f"{C}/cms/cmssw/CMSSW_13_3_0/src"])
+        cache.update(more or {})
+        dump(cache, f"{T}/cache.json")
+        out = f"{T}/out"
+        r = subprocess.run([sys.executable, "-I", "-B", os.path.join(SC, "mklist.py"), "--offline", "--cache", f"{T}/cache.json",
+                            "-o", out, *opts, *traces], capture_output=True, text=True)
+        return r, out
+
+    def trace1(self, T):
+        C, S = self.CMS, self.SFT
+        p = f"{T}/t1.out"
+        wr(p, f'''1 openat(AT_FDCWD</tmp/w>, "{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so", O_RDONLY|O_CLOEXEC) = 3<{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so>
+1 newfstatat(AT_FDCWD</tmp/w>, "{C}/cms/cmssw/CMSSW_13_3_0", {{st_mode=S_IFDIR|0755, st_size=4096, ...}}, 0) = 0
+1 newfstatat(AT_FDCWD</tmp/w>, "{C}/cms/cmssw/CMSSW_13_3_0/src", {{st_mode=S_IFDIR|0755, st_size=4096, ...}}, 0) = 0
+1 openat(AT_FDCWD</tmp/w>, "{C}/external/cuda/12.2/lib64/libcudart.so.12", O_RDONLY|O_CLOEXEC) = 3<{C}/external/cuda/12.2/lib64/libcudart.so.12.2.1>
+1 execve("{C}/external/cuda-compatible-runtime/1.0/test/prog", ["prog", "-k"], 0x7ffe /* 9 vars */) = 0
+1 openat(AT_FDCWD</tmp/w>, "{S}/views/LCG_1/x86_64/lib/libbig.so", O_RDONLY|O_CLOEXEC) = 3<{S}/releases/cuda/13.3.1/x86_64/lib/libbig.so>
+1 openat(AT_FDCWD</tmp/w>, "{S}/views/LCG_1/x86_64/lib/libkeep.so", O_RDONLY|O_CLOEXEC) = 3<{S}/releases/cudax/1.0/x86_64/lib/libkeep.so>
+1 openat(AT_FDCWD</tmp/w>, "/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x/file.root", O_RDONLY) = 3</cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x/file.root>
+1 openat(AT_FDCWD</tmp/w>, "{S}/releases/numpy/2.0/x86_64/lib/python3.13/site-packages/numpy/core.py", O_RDONLY) = 3<{S}/releases/numpy/2.0/x86_64/lib/python3.13/site-packages/numpy/core.py>
+1 newfstatat(AT_FDCWD</tmp/w>, "/cvmfs/cms.cern.ch/nonexistent", 0x7ffd, 0) = {ENOENT}
+1 openat(AT_FDCWD</tmp/w>, "/cvmfs/cms-ib.cern.ch/sw/x86_64/week1/etc/scramrc/links.db", O_RDONLY) = 3</cvmfs/cms-ib.cern.ch/sw/x86_64/week1/etc/scramrc/links.db>
+1 readlink("/cvmfs/cms.cern.ch/readlinked", 0x7ffd, 4096) = -1 EINVAL (Invalid argument)
+1 openat(AT_FDCWD</tmp/w>, "/cvmfs/cms.cern.ch/pkg.egg-info/entry_points.txt", O_RDONLY) = -1 ENOTDIR (Not a directory)
+1 newfstatat(AT_FDCWD</tmp/w>, "/cvmfs/cms.cern.ch/__pycache__", 0x7ffd, 0) = {ENOENT}
+1 mkdir("/cvmfs/cms.cern.ch/__pycache__", 0777) = -1 EROFS (Read-only file system)
+''')
+        return p
+
+    def lists(self, out):
+        d = {}
+        for n in os.listdir(out):
+            if n.endswith(".list"): d[n[:-5]] = set(rd(os.path.join(out, n)).split("\n")) - {""}
+        return d
+
+    def col(self, out, name, i=1):
+        return [l.split("\t")[i] for l in rd(os.path.join(out, name)).splitlines() if l and not l.startswith("#")]
+
+    def test_lists_rules_exclusions(self):
+        C, S = self.CMS, self.SFT
+        with tempfile.TemporaryDirectory() as T:
+            t1 = self.trace1(T)
+            t2 = f"{T}/t2.out"
+            wr(t2, f'2 openat(AT_FDCWD, "/cvmfs/cms.cern.ch/later", O_RDONLY) = 3\n2 openat(AT_FDCWD, "{C}/cms/cmssw/CMSSW_14_0_21/lib/el9_amd64_gcc12/libA.so", O_RDONLY) = 3\n')
+            r, out = self.run_mklist(T, [t1, t2], "-x", f"{S}/releases/cuda")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            L = self.lists(out)
+            # (g) the rule for a whole release needs a FILE inside it: a stat of another release's directory copies a directory entry only
+            self.assertEqual(self.col(out, "dirs_whole.txt"), [f"{S}/releases/numpy/2.0/x86_64/lib/python3.13/site-packages/numpy", f"{C}/cms/cmssw/CMSSW_14_0_21"])
+            self.assertEqual(L["cms-1-release"], {f"{C}/cms/cmssw/CMSSW_13_3_0", f"{C}/cms/cmssw/CMSSW_13_3_0/src"})
+            # CMS cuda: traced files only, the link and its target; cuda-compatible-runtime is another package
+            self.assertLessEqual({f"{C}/external/cuda/12.2/lib64/libcudart.so.12", f"{C}/external/cuda/12.2/lib64/libcudart.so.12.2.1",
+                                  f"{C}/external/cuda-compatible-runtime/1.0/test/prog"}, L["cms-2-external"])
+            # (e) failed calls: EINVAL and the ENOTDIR ancestor are kept, the EROFS path does not exist, ENOENT is not copied
+            self.assertLessEqual({"/cvmfs/cms.cern.ch/readlinked", "/cvmfs/cms.cern.ch/pkg.egg-info", "/cvmfs/cms.cern.ch/later"}, L["cms-2-external"])
+            everything = set().union(*L.values())
+            self.assertFalse([p for p in everything if "nonexistent" in p or "__pycache__" in p or "entry_points" in p])
+            # (python stats __pycache__, ENOENT, then tries to make it, EROFS: still a path that does not exist)
+            self.assertEqual(rdz(f"{out}/enoent.txt.gz").split(), ["/cvmfs/cms.cern.ch/__pycache__", "/cvmfs/cms.cern.ch/nonexistent"])
+            # (g) -x .../releases/cuda removes that one file and the view link that would dangle; .../releases/cudax stays
+            self.assertEqual(L["generator"], {f"{S}/views/LCG_1/x86_64/lib/libkeep.so", f"{S}/releases/cudax/1.0/x86_64/lib/libkeep.so"})
+            self.assertFalse([p for p in everything if "/releases/cuda/" in p or p.endswith("libbig.so") or "cms-ib" in p])
+            ex = [l.split("\t") for l in rd(f"{out}/excluded_files.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual(sorted(ex), sorted([[f"{S}/releases/cuda", "5000", f"{S}/releases/cuda/13.3.1/x86_64/lib/libbig.so"],
+                                                 ["/cvmfs/cms-ib.cern.ch", "5", "/cvmfs/cms-ib.cern.ch/sw/x86_64/week1/etc/scramrc/links.db"]]))
+            self.assertIn(f"{S}/releases/cuda", rd(f"{out}/excludes.txt").split("\n"))
+            # sibling rule, layers, what each input added
+            self.assertEqual(self.col(out, "dirs_siblings.txt"), ["/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x"])
+            per = [l.split("\t") for l in rd(f"{out}/per_trace.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([p[2:6] for p in per][1], ["1", "1", "0", "0"])     # second input: one new path, one new file
+            self.assertEqual(per[1][6], "11")
+            self.assertIn("NOT resolved: 0 to the working directory, 0 to a descriptor", r.stdout)
+
+    def test_listed_by_job(self):
+        """A directory the job opened as a directory gets its direct children by name (file, link as link, sub-directory as an
+        empty entry); not when it was opened with O_PATH, not inside a whole directory, not with --no-listed-dirs."""
+        C = self.CMS
+        P, R = "/cvmfs/cms.cern.ch/pkg/1.0/python", f"{C}/cms/cmssw/CMSSW_14_0_21"
+        more = fake_cache(files=[(f"{P}/used.py", 4), (f"{P}/other.py", 6), ("/cvmfs/cms.cern.ch/pathonly/x", 1), (f"{R}/python/in_release.py", 2)],
+                          links=[(f"{P}/lib.so", "../../../elsewhere/lib.so.1")], dirs=[f"{P}/sub"], start=5000)
+        more["__ls__"] = {P: [["lib.so", "l"], ["other.py", "f"], ["sub", "d"], ["used.py", "f"]],
+                          "/cvmfs/cms.cern.ch/pathonly": [["x", "f"]], f"{R}/python": [["in_release.py", "f"]]}
+        with tempfile.TemporaryDirectory() as T:
+            t = f"{T}/t.out"
+            wr(t, f'''1 openat(AT_FDCWD</tmp/w>, "{R}/lib/el9_amd64_gcc12/libA.so", O_RDONLY|O_CLOEXEC) = 3<{R}/lib/el9_amd64_gcc12/libA.so>
+1 openat(AT_FDCWD</tmp/w>, "{P}", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 4<{P}>
+1 openat(AT_FDCWD</tmp/w>, "{P}/used.py", O_RDONLY|O_CLOEXEC) = 5<{P}/used.py>
+1 openat(AT_FDCWD</tmp/w>, "/cvmfs/cms.cern.ch/pathonly", O_RDONLY|O_CLOEXEC|O_PATH|O_DIRECTORY) = 6</cvmfs/cms.cern.ch/pathonly>
+1 openat(AT_FDCWD</tmp/w>, "{R}/python", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 7<{R}/python>
+''')
+            r, out = self.run_mklist(T, [t], more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            L = self.lists(out)["cms-2-external"]
+            self.assertLessEqual({P, f"{P}/used.py", f"{P}/other.py", f"{P}/lib.so", f"{P}/sub", "/cvmfs/cms.cern.ch/pathonly"}, L)
+            self.assertFalse([q for q in L if q.endswith("/pathonly/x") or "elsewhere" in q or "in_release" in q])
+            self.assertEqual(sorted(l.split("\t") for l in rd(f"{out}/listed_added.txt").splitlines() if not l.startswith("#")),
+                             [["d", f"{P}/sub"], ["f", f"{P}/other.py"], ["l", f"{P}/lib.so"]])
+            row = [l.split("\t") for l in rd(f"{out}/dirs_listed.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([x[1:9] for x in row], [[P, "2", "1", "1", "1", "1", "1", "6"]])
+            r, out2 = self.run_mklist(T, [t], "--no-listed-dirs", more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertFalse({f"{P}/other.py", f"{P}/lib.so", f"{P}/sub"} & self.lists(out2)["cms-2-external"])
+
+    def test_two_releases_stop_the_run(self):
+        """A second CMSSW release with a traced FILE in it is a surprise: exit 3 and no lists, not 5 GB more."""
+        C = self.CMS
+        with tempfile.TemporaryDirectory() as T:
+            t1 = self.trace1(T)
+            cache_extra = f"{C}/cms/cmssw/CMSSW_13_3_0/lib/libB.so"
+            r, out = self.run_mklist(T, [t1])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            c = json.loads(rd(f"{T}/cache.json")); c[cache_extra] = ["f", 5, 999, None]; c[os.path.dirname(cache_extra)] = ["d", 0, 998, None]
+            t3 = f"{T}/t3.out"; wr(t3, f'1 openat(AT_FDCWD, "{cache_extra}", O_RDONLY) = 3\n')
+            t4 = f"{T}/t4.out"; wr(t4, f'1 openat(AT_FDCWD, "/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/lib/libC.so", O_RDONLY) = 3\n'
+                                                    f'1 openat(AT_FDCWD, "/cvmfs/atlas.cern.ch/repo/sw/software/25.0/AthenaExternals/25.0.72/InstallArea/x86_64-el9-gcc15-opt/lib/libD.so", O_RDONLY) = 3\n')
+            for p in ("/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/lib/libC.so",
+                      "/cvmfs/atlas.cern.ch/repo/sw/software/25.0/AthenaExternals/25.0.72/InstallArea/x86_64-el9-gcc15-opt/lib/libD.so"):
+                c[p] = ["f", 5, hash(p) % 100000 + 2000, None]
+                d = os.path.dirname(p)
+                while d not in c: c[d] = ["d", 0, hash(d) % 100000 + 200000, None]; d = os.path.dirname(d)
+            dump(c, f"{T}/cache2.json")
+            r = subprocess.run([sys.executable, "-I", "-B", os.path.join(SC, "mklist.py"), "--offline", "--cache", f"{T}/cache2.json", "-o", f"{T}/out2", t1, t3, t4],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertIn("named release directories", r.stdout)
+            self.assertFalse(os.path.exists(f"{T}/out2"))
+
+
+class CheckSh(unittest.TestCase):
+    def run_check(self, T, *opts):
+        return subprocess.run(["bash", os.path.join(SC, "check.sh"), *opts], capture_output=True, text=True, env=dict(os.environ, CHECK_ROOT=f"{T}/host", TMPDIR=T))
+
+    def test_missing_excluded_expected_connect(self):
+        with tempfile.TemporaryDirectory() as T:
+            for p in ("have", "excl/x", "excl-other/y", "dir/rel"):
+                os.makedirs(os.path.dirname(f"{T}/host/cvmfs/r/{p}"), exist_ok=True); wr(f"{T}/host/cvmfs/r/{p}", "x")
+            tr = f"{T}/image.out"
+            wr(tr, f'''1 openat(AT_FDCWD, "/cvmfs/r/have", O_RDONLY) = {ENOENT}
+1 openat(AT_FDCWD, "/cvmfs/r/absent", O_RDONLY) = {ENOENT}
+1 newfstatat(AT_FDCWD, "/cvmfs/r/excl/x",  <unfinished ...>
+2 openat(AT_FDCWD, "/cvmfs/r/excl-other/y", O_RDONLY) = {ENOENT}
+1 <... newfstatat resumed>0x7ffd, 0) = {ENOENT}
+3 newfstatat(5</cvmfs/r/dir>, "rel", 0x7ffd, 0) = {ENOENT}
+3 access("relative/without/directory", F_OK) = {ENOENT}
+3 connect(4<socket:[1]>, {{sa_family=AF_INET, sin_port=htons(3128), sin_addr=inet_addr("188.184.1.2")}}, 16 <unfinished ...>
+3 <... connect resumed>)                = -1 EINPROGRESS (Operation now in progress)
+3 connect(5, {{sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("127.0.0.1")}}, 16) = 0
+3 connect(6, {{sa_family=AF_UNIX, sun_path="/var/run/nscd/socket"}}, 110) = {ENOENT}
+''')
+            r = self.run_check(T, "-x", "/cvmfs/r/excl", "-o", f"{T}/missing.txt", tr)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual(rd(f"{T}/missing.txt").split(), ["/cvmfs/r/dir/rel", "/cvmfs/r/excl-other/y", "/cvmfs/r/have"])
+            self.assertIn("left out by prefix: 1", r.stdout)
+            self.assertIn("relative without a directory, not checked: 1", r.stdout)
+            self.assertIn("1 188.184.1.2 port 3128 -> -1 EINPROGRESS", r.stdout)
+            self.assertNotIn("127.0.0.1", r.stdout)
+            # -N: a path that did not exist on CVMFS in the reference traces is the expected answer
+            neg = f"{T}/enoent.txt.gz"; wrz(neg, "/cvmfs/r/have\n/cvmfs/r/other\n")
+            r = self.run_check(T, "-x", "/cvmfs/r/excl", "-N", neg, "-o", f"{T}/missing2.txt", tr)
+            self.assertEqual(rd(f"{T}/missing2.txt").split(), ["/cvmfs/r/dir/rel", "/cvmfs/r/excl-other/y"])
+            self.assertIn("expected from the reference traces (-N): 1", r.stdout)
+
+    def test_clean(self):
+        with tempfile.TemporaryDirectory() as T:
+            os.makedirs(f"{T}/host/cvmfs/r")
+            tr = f"{T}/image.out"
+            wr(tr, f'1 openat(AT_FDCWD, "/cvmfs/r/absent", O_RDONLY) = {ENOENT}\n1 openat(AT_FDCWD, "/cvmfs/r/there", O_RDONLY) = 3\n')
+            r = self.run_check(T, tr)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("check.sh: CLEAN", r.stdout)
+
+
+class LayerScript(unittest.TestCase):
+    def test_copy_one_layer(self):
+        """build.sh's layer script on a small tree: list entries without recursion, whole directories, direct children,
+        and an excluded directory that shares its first letters with a kept one."""
+        with tempfile.TemporaryDirectory() as T:
+            src, dst, lists = f"{T}/src", f"{T}/dst", f"{T}/lists"
+            for p in ("r/keep/a", "r/whole/sub/f", "r/whole/cuda/big", "r/whole/cuda-x/small", "r/sib/f1", "r/sib/f2", "r/sib/subdir/deep", "r/dironly/inner"):
+                os.makedirs(os.path.dirname(f"{src}/{p}"), exist_ok=True); wr(f"{src}/{p}", p)
+            os.symlink("a", f"{src}/r/keep/link"); os.makedirs(lists); os.makedirs(f"{T}/tmp")
+            wr(f"{lists}/L.list", "/cvmfs/r/keep/a\n/cvmfs/r/keep/link\n/cvmfs/r/dironly\n")
+            wr(f"{lists}/dirs_whole.txt", "# layer\tdir\n" "L\t/cvmfs/r/whole\tr\n" "M\t/cvmfs/r/other\tr\n")
+            wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\n" "L\t/cvmfs/r/sib\tr\n")
+            wr(f"{lists}/excludes.txt", "# NVIDIA\n/cvmfs/r/whole/cuda\n")
+            script = subprocess.run(["bash", os.path.join(SC, "build.sh"), "--print-layer-script"], capture_output=True, text=True, check=True).stdout
+            self.assertIn("set -euo pipefail", script)
+            r = subprocess.run(["bash", "-s", "L"], input=script, capture_output=True, text=True,
+                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=dst, LAYER_TMP=f"{T}/tmp"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            got = set()
+            for root, ds, fs in os.walk(dst):
+                for n in ds + fs: got.add(os.path.relpath(os.path.join(root, n), dst))
+            self.assertEqual(got, {"r", "r/keep", "r/keep/a", "r/keep/link", "r/dironly", "r/whole", "r/whole/sub", "r/whole/sub/f",
+                                   "r/whole/cuda-x", "r/whole/cuda-x/small", "r/sib", "r/sib/f1", "r/sib/f2"})
+            self.assertTrue(os.path.islink(f"{dst}/r/keep/link"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
