@@ -27,9 +27,10 @@
 #
 # QA (every run, every keep level): scripts/qa.sh runs after the chain and before collecting; its products are always delivered:
 # <final dir>/timing.json (per-step wall/CPU/memory, machine) and <final dir>/qa/ (plots, checks.json); see scripts/qa.py.
-# Exit code: 0 all fine; run_all's rc (1) if the chain failed; 50 if the chain was fine but a QA check failed (outputs, qa/ and
-# timing.json are delivered all the same, for diagnosis); +100 if the delivery failed (150: QA failed and delivery failed);
-# 2: bad keep argument, and from containers/run3/entrypoint.sh preflight.
+# With JOB_STEPS (a partial chain, e.g. "gen") only the steps that ran are checked.
+# Exit code: 0 all fine; run_all's rc (1) if the chain failed; 50 if the chain was fine but a QA check failed (outputs, qa/,
+# timing.json and the step logs are delivered all the same, for diagnosis); +100 if the delivery failed (150: QA failed and
+# delivery failed); 2: bad keep argument, and from containers/run3/entrypoint.sh preflight.
 #
 # Self-contained: the repository arrives as repo.tar.gz (transfer_input_files) and is unpacked and built on the node, so
 # nothing on the worker depends on /eos or /afs being mounted. The final directory is a mounted path (shared filesystem,
@@ -72,11 +73,12 @@ echo "[job] run_all rc=${rc} at $(date); collecting results"
 
 # --- QA and timing of the run (scripts/qa.sh): a failure is reported at the end (exit 50) and does not stop the delivery
 QA_RC=0
-"${REPO}/scripts/qa.sh" "${OUT}" --requested "${NEV}" --rc "${rc}" --concurrency "${MODE}" --cpus-used "${CPUS}" --job-wall "$(( $(date +%s) - T0 ))" || QA_RC=$?
+"${REPO}/scripts/qa.sh" "${OUT}" --requested "${NEV}" --rc "${rc}" --concurrency "${MODE}" --cpus-used "${CPUS}" --job-wall "$(( $(date +%s) - T0 ))" \
+  --steps "${JOB_STEPS:-gen atlas cms}" || QA_RC=$?
 echo "[job] qa rc=${QA_RC}"
 
-# --- collect what to keep (step logs only for a failed job or KEEP_LOGS=1, see the header)
-LOGS=0; { [ "${rc}" != 0 ] || [ "${KEEP_LOGS:-0}" = 1 ]; } && LOGS=1
+# --- collect what to keep (step logs only for a failed job, chain or QA, or KEEP_LOGS=1, see the header)
+LOGS=0; { [ "${rc}" != 0 ] || [ "${QA_RC}" != 0 ] || [ "${KEEP_LOGS:-0}" = 1 ]; } && LOGS=1
 KEEPDIR="${SCRATCH}/keep/$(basename "${FINAL}")"; mkdir -p "${KEEPDIR}/gen" "${KEEPDIR}/atlas" "${KEEPDIR}/cms"
 cp -f "${OUT}"/gen/events.json "${OUT}"/gen/pythia.cmnd "${OUT}"/gen/SHA256SUMS "${KEEPDIR}/gen/" 2>/dev/null
 [ "${LOGS}" = 1 ] && cp -f "${OUT}"/gen/gen.log "${OUT}"/gen/gen.time "${KEEPDIR}/gen/" 2>/dev/null
