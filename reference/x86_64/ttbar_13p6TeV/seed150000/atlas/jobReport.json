@@ -1,0 +1,199 @@
+{
+  "cmdLine": "'/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Derivation_tf.py' '--CA' '--inputAODFile' 'AOD.pool.root' '--outputDAODFile' 'out.pool.root' '--formats' 'PHYSLITE' '--maxEvents' '200' '--postInclude' 'default:MultiDetPHYSLITE.AddMultiDetContent'",
+  "created": "2026-11-29T14:01:05",
+  "executor": [
+    {
+      "asetup": null,
+      "errMsg": "",
+      "exeConfig": {
+        "inputs": [
+          "AOD"
+        ],
+        "outputs": [
+          "DAOD_PHYSLITE"
+        ],
+        "script": "athena.py",
+        "substep": "DerivationFramework"
+      },
+      "logfileReport": {
+        "countSummary": {
+          "CATASTROPHE": 0,
+          "CRITICAL": 0,
+          "DEBUG": 1,
+          "ERROR": 0,
+          "FATAL": 0,
+          "IGNORED": 0,
+          "INFO": 3317,
+          "UNKNOWN": 296,
+          "VERBOSE": 0,
+          "WARNING": 814
+        },
+        "details": {}
+      },
+      "metaData": {},
+      "name": "Derivation",
+      "rc": 0,
+      "statusOK": true,
+      "validation": true
+    }
+  ],
+  "exitAcronym": "OK",
+  "exitCode": 0,
+  "exitMsg": "OK",
+  "exitMsgExtra": "",
+  "files": {
+    "input": [
+      {
+        "dataset": null,
+        "nentries": 200,
+        "subFiles": [
+          {
+            "file_guid": "8D951EB0-EBFC-11F1-ABF7-FAC047D3138A",
+            "name": "AOD.pool.root"
+          }
+        ],
+        "type": "AOD"
+      }
+    ],
+    "output": [
+      {
+        "argName": "PHYSLITE",
+        "dataset": null,
+        "subFiles": [
+          {
+            "file_guid": "F5A2FB80-EBFC-11F1-932E-FAC047D3138A",
+            "file_size": 16063299,
+            "name": "DAOD_PHYSLITE.out.pool.root",
+            "nentries": 200
+          }
+        ],
+        "type": "AOD"
+      }
+    ]
+  },
+  "name": "Derivation_tf",
+  "reportVersion": "2.1.2",
+  "resource": {
+    "dbDataTotal": 1629385,
+    "dbTimeTotal": 5.91,
+    "executor": {
+      "Derivation": {
+        "cpuTime": 197.81,
+        "dbData": 1629385,
+        "dbTime": 5.91,
+        "memory": {
+          "Avg": {
+            "nprocs": 2.111,
+            "nthreads": 2.111,
+            "pss": 2415354.0,
+            "rchar": 383262800.0,
+            "read_bytes": 4974.0,
+            "rss": 2949893.0,
+            "rx_bytes": 1676489.0,
+            "rx_packets": 1385.0,
+            "swap": 0.0,
+            "tx_bytes": 184771.0,
+            "tx_packets": 459.514,
+            "vmem": 3778584.0,
+            "wchar": 5069229.0,
+            "write_bytes": 4553690.0
+          },
+          "HW": {
+            "cpu": {
+              "CPUs": 256,
+              "CoresPerSocket": 64,
+              "ModelName": "AMD EPYC 7763 64-Core Processor",
+              "Sockets": 2,
+              "ThreadsPerCore": 2
+            },
+            "mem": {
+              "MemTotal": 527504128
+            }
+          },
+          "Max": {
+            "nprocs": 3,
+            "nthreads": 3,
+            "pss": 3476864,
+            "rchar": 946659116,
+            "read_bytes": 12288,
+            "rss": 4113004,
+            "rx_bytes": 4140929,
+            "rx_packets": 3423,
+            "stime": 5,
+            "swap": 0,
+            "tx_bytes": 456386,
+            "tx_packets": 1135,
+            "utime": 176,
+            "vmem": 5185732,
+            "wchar": 12520998,
+            "write_bytes": 11247616,
+            "wtime": 247
+          },
+          "prmon": {
+            "Version": "3.3.0"
+          }
+        },
+        "memoryAnalysis": {
+          "chi2": 641428.51,
+          "slope": 15648.78
+        },
+        "nevents": 200,
+        "postExe": {
+          "cpuTime": 0.8,
+          "wallTime": 1.01
+        },
+        "preExe": {
+          "cpuTime": 0.0,
+          "wallTime": 0.01
+        },
+        "total": {
+          "cpuTime": 198.61,
+          "wallTime": 265.49
+        },
+        "validation": {
+          "cpuTime": 0.0,
+          "wallTime": 0.23
+        },
+        "wallTime": 264.24
+      }
+    },
+    "machine": {
+      "cpu_family": "25",
+      "linux_distribution": [
+        "AlmaLinux",
+        "9.7",
+        "Moss Jungle Cat"
+      ],
+      "model": "1",
+      "model_name": "AMD EPYC 7763 64-Core Processor",
+      "node": "1d231239c52a",
+      "platform": "Linux-6.4.0-150600.23.143_15.0.50-cray_shasta_c-x86_64-with-glibc2.34"
+    },
+    "transform": {
+      "cpuEfficiency": 0.7414,
+      "cpuPWEfficiency": 0.7414,
+      "cpuTime": 4.6,
+      "cpuTimeTotal": 198.61,
+      "externalCpuTime": 1.13,
+      "inFileValidation": {
+        "cpuTime": 0.3,
+        "wallTime": 3.97
+      },
+      "outFileValidation": {
+        "cpuTime": 0.0,
+        "wallTime": 0.48
+      },
+      "processedEvents": 200,
+      "reportGeneration": {
+        "cpuTime": 0.03,
+        "wallTime": 3.07
+      },
+      "transformSetup": {
+        "cpuTime": 0.0,
+        "wallTime": 0.0
+      },
+      "trfPredata": null,
+      "wallTime": 273.01
+    }
+  }
+}

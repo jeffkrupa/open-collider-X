@@ -1,0 +1,480 @@
+**************************************************************
+b tagging needs to be run on uncorrected jets. Hence, the JECs
+will first be undone for 'updatedPatJetsPuppiWithDeepInfo' and then applied to
+'updatedPatJetsTransientCorrectedPuppiWithDeepInfo'.
+**************************************************************
+%MSG-i ThreadStreamSetup:  (NoModuleName) 29-Nov-2026 13:19:12 UTC pre-events
+setting # threads 4
+setting # streams 4
+%MSG
+29-Nov-2026 13:19:30 UTC  Initiating request to open file file:step3_reco.root
+29-Nov-2026 13:19:36 UTC  Successfully opened file file:step3_reco.root
+                         : Booking "electronPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "electronPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "electronPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "electronPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/el_BDTG_2017.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonMVALowPt" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonMVALowPt" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonMVALowPt" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonMVALowPt" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_lowpt.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+                         : Booking "muonPROMPTMVA" of type "BDT" from /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml.
+                         : Reading weight file: /cvmfs/cms.cern.ch/el9_amd64_gcc12/cms/cmssw/CMSSW_14_0_21/external/el9_amd64_gcc12/data/PhysicsTools/NanoAOD/data/mu_BDTG_2022.weights.xml
+<HEADER> DataSetInfo              : [Default] : Added class "Signal"
+<HEADER> DataSetInfo              : [Default] : Added class "Background"
+                         : Booked classifier "BDTG" of type: "BDT"
+%MSG-w LogicError:  GenWeightsTableProducer:genWeightsTable@beginRun  29-Nov-2026 13:20:35 UTC Run: 1
+::getByLabel: An attempt was made to read a Run product before endRun() was called.
+The product is of type 'LHERunInfoProduct'.
+The specified ModuleLabel was 'externalLHEProducer'.
+The specified productInstanceName was ''.
+
+%MSG
+%MSG-w LogicError:  HTXSRivetProducer:rivetProducerHTXS@beginRun  29-Nov-2026 13:20:35 UTC Run: 1
+::getByLabel: An attempt was made to read a Run product before endRun() was called.
+The product is of type 'LHERunInfoProduct'.
+The specified ModuleLabel was 'externalLHEProducer'.
+The specified productInstanceName was ''.
+
+%MSG
+%MSG-w LogicError:  GenWeightsTableProducer:genWeightsTable@beginRun  29-Nov-2026 13:20:35 UTC Run: 1
+::getByLabel: An attempt was made to read a Run product before endRun() was called.
+The product is of type 'LHERunInfoProduct'.
+The specified ModuleLabel was 'source'.
+The specified productInstanceName was ''.
+
+%MSG
+Begin processing the 1st record. Run 1, Event 1, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:36.728 UTC
+Begin processing the 2nd record. Run 1, Event 3, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:36.729 UTC
+Begin processing the 3rd record. Run 1, Event 4, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:36.729 UTC
+Begin processing the 4th record. Run 1, Event 2, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:36.729 UTC
+%MSG-w UndefinedPartonMode:  HadronAndPartonSelector:patJetPartonsNano  29-Nov-2026 13:20:36 UTC Run: 1 Event: 1
+Could not automatically determine the hadronizer type and set the correct parton selection mode. Parton-based jet flavour will not be defined.
+%MSG
+%MSG-w LHETablesProducer:  GenWeightsTableProducer:genWeightsTable  29-Nov-2026 13:20:36 UTC Run: 1 Event: 1
+No LHEEventProduct, so there will be no LHE Tables
+
+%MSG
+%MSG-w L3Absolute not found:  PATJetUpdater:updatedPatJetsPuppiWithDeepInfo  29-Nov-2026 13:20:36 UTC Run: 1 Event: 1
+L2L3Residual and L3Absolute are not part of the jetCorrFactors
+of module patJetCorrFactorsPuppiWithDeepInfo. Jets will remain uncorrected.
+%MSG
+Rivet.AnalysisHandler: INFO  Using named weights
+#--------------------------------------------------------------------------
+#                         FastJet release 3.4.1
+#                 M. Cacciari, G.P. Salam and G. Soyez                  
+#     A software package for jet finding and analysis at colliders      
+#                           http://fastjet.fr                           
+#	                                                                      
+# Please cite EPJC72(2012)1896 [arXiv:1111.6097] if you use this package
+# for scientific work and optionally PLB641(2006)57 [hep-ph/0512210].   
+#                                                                       
+# FastJet is provided without warranty under the GNU GPL v2 or higher.  
+# It uses T. Chan's closest pair algorithm, S. Fortune's Voronoi code
+# and 3rd party plugin jet algorithms. See COPYING file for details.
+#--------------------------------------------------------------------------
+Rivet.AnalysisHandler: INFO  Using named weights
+Rivet.AnalysisHandler: WARN  Analysis 'HiggsTemplateCrossSections' is unvalidated: be careful, it may be broken!
+==============================================================
+========     HiggsTemplateCrossSections Initialization     =========
+==============================================================
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  No HIGGSPRODMODE shell variable found. Needed when running Rivet stand-alone.
+==============================================================
+========             Higgs prod mode 0              =========
+========          Sucessful Initialization           =========
+==============================================================
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+%MSG-w L3Absolute not found:  PATJetUpdater:updatedPatJetsPuppiWithDeepInfo  29-Nov-2026 13:20:37 UTC Run: 1 Event: 3
+L2L3Residual and L3Absolute are not part of the jetCorrFactors
+of module patJetCorrFactorsPuppiWithDeepInfo. Jets will remain uncorrected.
+%MSG
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+%MSG-w UndefinedPartonMode:  HadronAndPartonSelector:patJetPartonsNano  29-Nov-2026 13:20:37 UTC Run: 1 Event: 3
+Could not automatically determine the hadronizer type and set the correct parton selection mode. Parton-based jet flavour will not be defined.
+%MSG
+%MSG-w L3Absolute not found:  PATJetUpdater:updatedPatJetsPuppiWithDeepInfo  29-Nov-2026 13:20:37 UTC Run: 1 Event: 4
+L2L3Residual and L3Absolute are not part of the jetCorrFactors
+of module patJetCorrFactorsPuppiWithDeepInfo. Jets will remain uncorrected.
+%MSG
+%MSG-w UndefinedPartonMode:  HadronAndPartonSelector:patJetPartonsNano  29-Nov-2026 13:20:37 UTC Run: 1 Event: 2
+Could not automatically determine the hadronizer type and set the correct parton selection mode. Parton-based jet flavour will not be defined.
+%MSG
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:37 UTC  Run: 1 Event: 2
+dropping input candidate with pt=0
+%MSG
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:37 UTC  Run: 1 Event: 2
+dropping input candidate with pt=0
+%MSG
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:37 UTC Run: 1 Event: 2
+Found multiple packed matches for: 140	22	4.23032e-09	0.844969
+
+%MSG
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:37 UTC Run: 1 Event: 2
+Found multiple packed matches for: 152	22	7.1656e-11	-1.22602
+
+%MSG
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:37 UTC Run: 1 Event: 2
+Found multiple packed matches for: 173	22	1.38219e-08	-0.538958
+
+%MSG
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+%MSG-w L3Absolute not found:  PATJetUpdater:updatedPatJetsPuppiWithDeepInfo  29-Nov-2026 13:20:37 UTC Run: 1 Event: 2
+L2L3Residual and L3Absolute are not part of the jetCorrFactors
+of module patJetCorrFactorsPuppiWithDeepInfo. Jets will remain uncorrected.
+%MSG
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+%MSG-w UndefinedPartonMode:  HadronAndPartonSelector:patJetPartonsNano  29-Nov-2026 13:20:37 UTC Run: 1 Event: 4
+Could not automatically determine the hadronizer type and set the correct parton selection mode. Parton-based jet flavour will not be defined.
+%MSG
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+Begin processing the 5th record. Run 1, Event 8, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:46.723 UTC
+Begin processing the 6th record. Run 1, Event 5, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:46.727 UTC
+Begin processing the 7th record. Run 1, Event 6, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:46.732 UTC
+Begin processing the 8th record. Run 1, Event 7, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:46.732 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 9th record. Run 1, Event 10, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:46.799 UTC
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 10th record. Run 1, Event 9, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:46.831 UTC
+Begin processing the 11th record. Run 1, Event 11, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:46.850 UTC
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+                         : Rebuilding Dataset Default
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.Begin processing the 12
+th record. Run 1, Event 14, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:46.955 UTC
+                         : Rebuilding Dataset Default
+Begin processing the 13th record. Run 1, Event 12, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:46.992 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:46 UTC  Run: 1 Event: 11
+dropping input candidate with pt=0
+%MSG
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 14th record. Run 1, Event 16, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.030 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 15th record. Run 1, Event 13, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.073 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 16th record. Run 1, Event 19, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:47.132 UTC
+Begin processing the 17th record. Run 1, Event 15, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.165 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 18th record. Run 1, Event 18, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.264 UTC
+Begin processing the 19th record. Run 1, Event 21, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:47.269 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 20th record. Run 1, Event 20, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.290 UTC
+Begin processing the 21st record. Run 1, Event 17, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:47.294 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Rivet.Analysis.HiggsTemplateCrossSections: WARN  Unkown Higgs production mechanism. Cannot classify event. Classification for all events will most likely fail.
+Begin processing the 22nd record. Run 1, Event 26, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:47.504 UTC
+Begin processing the 23rd record. Run 1, Event 25, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.507 UTC
+Begin processing the 24th record. Run 1, Event 23, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.511 UTC
+Begin processing the 25th record. Run 1, Event 29, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:47.516 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:47 UTC  Run: 1 Event: 26
+dropping input candidate with pt=0
+%MSG
+Begin processing the 26th record. Run 1, Event 24, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.604 UTC
+Begin processing the 27th record. Run 1, Event 22, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:47.604 UTC
+Begin processing the 28th record. Run 1, Event 27, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:47.604 UTC
+Begin processing the 29th record. Run 1, Event 31, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.661 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:47 UTC  Run: 1 Event: 24
+dropping input candidate with pt=0
+%MSG
+Begin processing the 30th record. Run 1, Event 32, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.765 UTC
+Begin processing the 31st record. Run 1, Event 28, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:47.783 UTC
+Begin processing the 32nd record. Run 1, Event 30, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:47.881 UTC
+Begin processing the 33rd record. Run 1, Event 37, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:47.954 UTC
+Begin processing the 34th record. Run 1, Event 35, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.042 UTC
+Begin processing the 35th record. Run 1, Event 33, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.042 UTC
+Begin processing the 36th record. Run 1, Event 34, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.058 UTC
+Begin processing the 37th record. Run 1, Event 41, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:48.058 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:48 UTC  Run: 1 Event: 35
+dropping input candidate with pt=0
+%MSG
+Begin processing the 38th record. Run 1, Event 38, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.105 UTC
+Begin processing the 39th record. Run 1, Event 36, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.326 UTC
+Begin processing the 40th record. Run 1, Event 44, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.342 UTC
+Begin processing the 41st record. Run 1, Event 40, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:48.350 UTC
+Begin processing the 42nd record. Run 1, Event 42, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.350 UTC
+Begin processing the 43rd record. Run 1, Event 39, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.454 UTC
+Begin processing the 44th record. Run 1, Event 45, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.454 UTC
+Begin processing the 45th record. Run 1, Event 46, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.465 UTC
+Begin processing the 46th record. Run 1, Event 48, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.595 UTC
+Begin processing the 47th record. Run 1, Event 47, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.621 UTC
+Begin processing the 48th record. Run 1, Event 51, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:48.705 UTC
+Begin processing the 49th record. Run 1, Event 52, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.768 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:48 UTC  Run: 1 Event: 52
+dropping input candidate with pt=0
+%MSG
+Begin processing the 50th record. Run 1, Event 43, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.813 UTC
+Begin processing the 51st record. Run 1, Event 50, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.824 UTC
+Begin processing the 52nd record. Run 1, Event 56, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:48.876 UTC
+Begin processing the 53rd record. Run 1, Event 54, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:48.910 UTC
+Begin processing the 54th record. Run 1, Event 49, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:48.960 UTC
+Begin processing the 55th record. Run 1, Event 53, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:48.960 UTC
+Begin processing the 56th record. Run 1, Event 58, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:49.097 UTC
+Begin processing the 57th record. Run 1, Event 60, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.115 UTC
+Begin processing the 58th record. Run 1, Event 57, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:49.231 UTC
+Begin processing the 59th record. Run 1, Event 55, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:49.236 UTC
+Begin processing the 60th record. Run 1, Event 61, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.266 UTC
+Begin processing the 61st record. Run 1, Event 59, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:49.296 UTC
+Begin processing the 62nd record. Run 1, Event 62, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.389 UTC
+Begin processing the 63rd record. Run 1, Event 66, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:49.408 UTC
+Begin processing the 64th record. Run 1, Event 65, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:49.490 UTC
+Begin processing the 65th record. Run 1, Event 67, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:49.519 UTC
+Begin processing the 66th record. Run 1, Event 63, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:49.574 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:49 UTC  Run: 1 Event: 65
+dropping input candidate with pt=0
+%MSG
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:49 UTC  Run: 1 Event: 67
+dropping input candidate with pt=0
+%MSG
+Begin processing the 67th record. Run 1, Event 69, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.644 UTC
+Begin processing the 68th record. Run 1, Event 64, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:49.678 UTC
+Begin processing the 69th record. Run 1, Event 71, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:49.718 UTC
+Begin processing the 70th record. Run 1, Event 72, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.756 UTC
+Begin processing the 71st record. Run 1, Event 68, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:49.793 UTC
+Begin processing the 72nd record. Run 1, Event 73, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:49.816 UTC
+Begin processing the 73rd record. Run 1, Event 70, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:49.920 UTC
+Begin processing the 74th record. Run 1, Event 74, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:49.934 UTC
+Begin processing the 75th record. Run 1, Event 77, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:50.090 UTC
+Begin processing the 76th record. Run 1, Event 75, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:50.094 UTC
+Begin processing the 77th record. Run 1, Event 76, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:50.109 UTC
+Begin processing the 78th record. Run 1, Event 78, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.133 UTC
+Begin processing the 79th record. Run 1, Event 81, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:50.172 UTC
+Begin processing the 80th record. Run 1, Event 79, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:50.314 UTC
+Begin processing the 81st record. Run 1, Event 84, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:50.324 UTC
+Begin processing the 82nd record. Run 1, Event 82, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.335 UTC
+Begin processing the 83rd record. Run 1, Event 89, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:50.448 UTC
+Begin processing the 84th record. Run 1, Event 83, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:50.459 UTC
+Begin processing the 85th record. Run 1, Event 80, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:50.464 UTC
+Begin processing the 86th record. Run 1, Event 90, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.481 UTC
+Begin processing the 87th record. Run 1, Event 86, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.578 UTC
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:50 UTC Run: 1 Event: 86
+Found multiple packed matches for: 108	22	3.46482e-09	-1.28972
+
+%MSG
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:50 UTC Run: 1 Event: 86
+Found multiple packed matches for: 118	22	1.39153e-10	-1.47949
+
+%MSG
+Begin processing the 88th record. Run 1, Event 85, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:50.656 UTC
+Begin processing the 89th record. Run 1, Event 87, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:50.670 UTC
+Begin processing the 90th record. Run 1, Event 94, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.692 UTC
+Begin processing the 91st record. Run 1, Event 92, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:50.760 UTC
+Begin processing the 92nd record. Run 1, Event 88, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:50.814 UTC
+Begin processing the 93rd record. Run 1, Event 91, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:50.916 UTC
+Begin processing the 94th record. Run 1, Event 96, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:51.000 UTC
+Begin processing the 95th record. Run 1, Event 93, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.062 UTC
+Begin processing the 96th record. Run 1, Event 98, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.081 UTC
+Begin processing the 97th record. Run 1, Event 97, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:51.081 UTC
+Begin processing the 98th record. Run 1, Event 95, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.081 UTC
+Begin processing the 99th record. Run 1, Event 102, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.138 UTC
+Begin processing the 100th record. Run 1, Event 100, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.266 UTC
+Begin processing the 101st record. Run 1, Event 99, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.305 UTC
+Begin processing the 102nd record. Run 1, Event 103, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:51.352 UTC
+Begin processing the 103rd record. Run 1, Event 105, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.374 UTC
+Begin processing the 104th record. Run 1, Event 101, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.405 UTC
+Begin processing the 105th record. Run 1, Event 104, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:51.430 UTC
+Begin processing the 106th record. Run 1, Event 106, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.430 UTC
+Begin processing the 107th record. Run 1, Event 107, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.460 UTC
+Begin processing the 108th record. Run 1, Event 110, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.536 UTC
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:51 UTC Run: 1 Event: 110
+Found multiple packed matches for: 109	22	3.02433e-08	-2.87502
+
+%MSG
+%MSG-w MergedGenParticleProducer:  MergedGenParticleProducer:mergedGenParticles  29-Nov-2026 13:20:51 UTC Run: 1 Event: 110
+Found multiple packed matches for: 119	22	2.21946e-09	-1.92263
+
+%MSG
+Begin processing the 109th record. Run 1, Event 112, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.564 UTC
+Begin processing the 110th record. Run 1, Event 113, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.589 UTC
+Begin processing the 111th record. Run 1, Event 108, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.681 UTC
+Begin processing the 112th record. Run 1, Event 109, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.693 UTC
+Begin processing the 113th record. Run 1, Event 114, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.907 UTC
+Begin processing the 114th record. Run 1, Event 115, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:51.907 UTC
+Begin processing the 115th record. Run 1, Event 111, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:51.930 UTC
+Begin processing the 116th record. Run 1, Event 116, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:51.931 UTC
+Begin processing the 117th record. Run 1, Event 117, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:51.990 UTC
+Begin processing the 118th record. Run 1, Event 118, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.028 UTC
+Begin processing the 119th record. Run 1, Event 120, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:52.133 UTC
+Begin processing the 120th record. Run 1, Event 119, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:52.141 UTC
+Begin processing the 121st record. Run 1, Event 123, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.169 UTC
+Begin processing the 122nd record. Run 1, Event 122, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:52.174 UTC
+Begin processing the 123rd record. Run 1, Event 125, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.296 UTC
+Begin processing the 124th record. Run 1, Event 121, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:52.305 UTC
+Begin processing the 125th record. Run 1, Event 126, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:52.305 UTC
+Begin processing the 126th record. Run 1, Event 124, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:52.333 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:52 UTC  Run: 1 Event: 126
+dropping input candidate with pt=0
+%MSG
+Begin processing the 127th record. Run 1, Event 129, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.434 UTC
+Begin processing the 128th record. Run 1, Event 128, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:52.517 UTC
+Begin processing the 129th record. Run 1, Event 133, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:52.521 UTC
+Begin processing the 130th record. Run 1, Event 135, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.668 UTC
+Begin processing the 131st record. Run 1, Event 132, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:52.671 UTC
+Begin processing the 132nd record. Run 1, Event 131, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:52.671 UTC
+Begin processing the 133rd record. Run 1, Event 127, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:52.690 UTC
+Begin processing the 134th record. Run 1, Event 130, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.712 UTC
+Begin processing the 135th record. Run 1, Event 136, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:52.823 UTC
+Begin processing the 136th record. Run 1, Event 134, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.829 UTC
+Begin processing the 137th record. Run 1, Event 137, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:52.893 UTC
+Begin processing the 138th record. Run 1, Event 139, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:52.910 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:52 UTC  Run: 1 Event: 139
+dropping input candidate with pt=0
+%MSG
+Begin processing the 139th record. Run 1, Event 138, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:52.964 UTC
+Begin processing the 140th record. Run 1, Event 140, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.049 UTC
+Begin processing the 141st record. Run 1, Event 141, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.061 UTC
+Begin processing the 142nd record. Run 1, Event 145, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.144 UTC
+Begin processing the 143rd record. Run 1, Event 143, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.146 UTC
+Begin processing the 144th record. Run 1, Event 148, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:53.151 UTC
+Begin processing the 145th record. Run 1, Event 144, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.153 UTC
+Begin processing the 146th record. Run 1, Event 142, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.220 UTC
+Begin processing the 147th record. Run 1, Event 146, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:53.305 UTC
+Begin processing the 148th record. Run 1, Event 153, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.313 UTC
+Begin processing the 149th record. Run 1, Event 149, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.445 UTC
+Begin processing the 150th record. Run 1, Event 156, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.445 UTC
+Begin processing the 151st record. Run 1, Event 147, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:53.470 UTC
+Begin processing the 152nd record. Run 1, Event 151, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.470 UTC
+Begin processing the 153rd record. Run 1, Event 150, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.504 UTC
+Begin processing the 154th record. Run 1, Event 157, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.589 UTC
+Begin processing the 155th record. Run 1, Event 152, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.621 UTC
+Begin processing the 156th record. Run 1, Event 154, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.755 UTC
+Begin processing the 157th record. Run 1, Event 155, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:53.766 UTC
+Begin processing the 158th record. Run 1, Event 158, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.857 UTC
+Begin processing the 159th record. Run 1, Event 159, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:53.869 UTC
+Begin processing the 160th record. Run 1, Event 162, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.886 UTC
+Begin processing the 161st record. Run 1, Event 165, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:53.893 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:53 UTC  Run: 1 Event: 162
+dropping input candidate with pt=0
+%MSG
+Begin processing the 162nd record. Run 1, Event 160, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:53.977 UTC
+Begin processing the 163rd record. Run 1, Event 161, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:53.986 UTC
+Begin processing the 164th record. Run 1, Event 164, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.019 UTC
+Begin processing the 165th record. Run 1, Event 163, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.044 UTC
+Begin processing the 166th record. Run 1, Event 166, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.110 UTC
+Begin processing the 167th record. Run 1, Event 168, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:54.229 UTC
+Begin processing the 168th record. Run 1, Event 171, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.292 UTC
+Begin processing the 169th record. Run 1, Event 172, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.296 UTC
+Begin processing the 170th record. Run 1, Event 169, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:54.296 UTC
+Begin processing the 171st record. Run 1, Event 170, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:54.319 UTC
+Begin processing the 172nd record. Run 1, Event 176, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.378 UTC
+Begin processing the 173rd record. Run 1, Event 173, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:54.386 UTC
+Begin processing the 174th record. Run 1, Event 167, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.453 UTC
+Begin processing the 175th record. Run 1, Event 177, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:54.566 UTC
+Begin processing the 176th record. Run 1, Event 178, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.567 UTC
+Begin processing the 177th record. Run 1, Event 174, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:54.567 UTC
+Begin processing the 178th record. Run 1, Event 181, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.644 UTC
+Begin processing the 179th record. Run 1, Event 179, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.707 UTC
+%MSG-w NullTransverseMomentum:   JetFlavourClustering:genJetAK8FlavourAssociation 29-Nov-2026 13:20:54 UTC  Run: 1 Event: 174
+dropping input candidate with pt=0
+%MSG
+Begin processing the 180th record. Run 1, Event 180, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:54.745 UTC
+Begin processing the 181st record. Run 1, Event 183, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:54.760 UTC
+Begin processing the 182nd record. Run 1, Event 175, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:54.836 UTC
+Begin processing the 183rd record. Run 1, Event 182, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:54.864 UTC
+Begin processing the 184th record. Run 1, Event 186, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:54.957 UTC
+Begin processing the 185th record. Run 1, Event 188, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:55.071 UTC
+Begin processing the 186th record. Run 1, Event 184, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:55.094 UTC
+Begin processing the 187th record. Run 1, Event 189, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:55.094 UTC
+Begin processing the 188th record. Run 1, Event 185, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:55.104 UTC
+Begin processing the 189th record. Run 1, Event 187, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:55.211 UTC
+Begin processing the 190th record. Run 1, Event 191, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:55.264 UTC
+Begin processing the 191st record. Run 1, Event 195, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:55.356 UTC
+Begin processing the 192nd record. Run 1, Event 192, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:55.379 UTC
+Begin processing the 193rd record. Run 1, Event 199, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:55.393 UTC
+Begin processing the 194th record. Run 1, Event 193, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:55.523 UTC
+Begin processing the 195th record. Run 1, Event 196, LumiSection 1 on stream 3 at 29-Nov-2026 13:20:55.523 UTC
+Begin processing the 196th record. Run 1, Event 190, LumiSection 1 on stream 1 at 29-Nov-2026 13:20:55.539 UTC
+Begin processing the 197th record. Run 1, Event 197, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:55.545 UTC
+Begin processing the 198th record. Run 1, Event 200, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:55.587 UTC
+Begin processing the 199th record. Run 1, Event 198, LumiSection 1 on stream 2 at 29-Nov-2026 13:20:55.709 UTC
+Begin processing the 200th record. Run 1, Event 194, LumiSection 1 on stream 0 at 29-Nov-2026 13:20:55.721 UTC
+Rivet.Analysis.HiggsTemplateCrossSections: INFO   ====================================================== 
+Rivet.Analysis.HiggsTemplateCrossSections: INFO        Higgs Template X-Sec Categorization Tool          
+Rivet.Analysis.HiggsTemplateCrossSections: INFO                  Status Code Summary                     
+Rivet.Analysis.HiggsTemplateCrossSections: INFO   ====================================================== 
+Rivet.Analysis.HiggsTemplateCrossSections: INFO       >>>> All 0 events successfully categorized!
+Rivet.Analysis.HiggsTemplateCrossSections: INFO   ====================================================== 
+Rivet.Analysis.HiggsTemplateCrossSections: INFO   ====================================================== 
+29-Nov-2026 13:20:55 UTC  Closed file file:step3_reco.root
+
+The MCnet usage guidelines apply to Rivet: see http://www.montecarlonet.org/GUIDELINES
+Please acknowledge Rivet in results made using it, and cite https://arxiv.org/abs/1912.05451
+	Command being timed: "cmsRun step4_nano_cfg.py"
+	User time (seconds): 80.49
+	System time (seconds): 3.87
+	Percent of CPU this job got: 76%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:50.00
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1995048
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 89
+	Minor (reclaiming a frame) page faults: 565164
+	Voluntary context switches: 35073
+	Involuntary context switches: 69683
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 13776
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

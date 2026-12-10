@@ -1,0 +1,95 @@
+PyJobTransforms.<module> 2026-11-29 12:38:55,477 INFO logging set in /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Sim_tf.py
+PyJobTransforms.main 2026-11-29 12:38:55,913 INFO This is /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Sim_tf.py
+PyJobTransforms.transform.parseCmdLineArgs 2026-11-29 12:38:55,918 INFO Transform command line was: '/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Sim_tf.py' '--CA' '--simulator' 'FullG4MT_QS' '--conditionsTag' 'default:OFLCOND-MC23-SDR-RUN3-11-02' '--geometryVersion' 'default:ATLAS-R3S-2021-03-02-00' '--preInclude' 'EVNTtoHITS:Campaigns.MC23eSimulationMultipleIoV' '--postInclude' 'default:PyJobTransforms.UseFrontier' '--inputEVNTFile' 'EVNT.pool.root' '--outputHITSFile' 'HITS.pool.root' '--maxEvents' '200' '--jobNumber' '150000' '--randomSeed' '150000' '--multithreaded' 'True'
+PyJobTransforms.transform.execute 2026-11-29 12:38:55,919 INFO Resolving execution graph
+PyJobTransforms.trfGraph.__init__ 2026-11-29 12:38:55,920 INFO Transform graph input data: ['EVNT']; output data ['HITS']
+PyJobTransforms.transform.execute 2026-11-29 12:38:55,920 INFO Starting to trace execution path
+PyJobTransforms.transform.execute 2026-11-29 12:38:55,921 INFO Execution path found with 1 step(s): EVNTtoHITS
+PyJobTransforms.transform.validateInFiles 2026-11-29 12:38:55,921 INFO Validating input files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:55,921 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:55,921 INFO Validating data type EVNT...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:55,921 INFO Validating file EVNT.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:55,921 INFO EVNT.pool.root: Testing event count...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 12:38:55,921 INFO Metadata generator called to obtain nentries for ('EVNT.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['EVNT.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:59,124 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:59,124 INFO EVNT.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:59,124 INFO Guid is CF00BA90-EBF1-11F1-9A7B-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 12:38:59,124 INFO Stopping legacy (serial) file validation
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:38:59,124 INFO Asetup report: 	AtlasBaseDir=/cvmfs/atlas.cern.ch/repo/sw/software/25.0
+	AtlasProject=Athena
+	AtlasVersion=25.0.72
+	TestArea=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+	Athena_PLATFORM=x86_64-el9-gcc15-opt
+No readable patch area found
+PyJobTransforms.trfMTTools.detectAthenaMTThreads 2026-11-29 12:38:59,124 INFO AthenaMT detected from ATHENA_CORE_NUMBER with 4 threads
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 12:38:59,124 INFO Writing runArgs to file "runargs.EVNTtoHITS.py"
+PyJobTransforms.trfJobOptions.writeRunArgs 2026-11-29 12:38:59,126 INFO Successfully wrote runargs file runargs.EVNTtoHITS.py
+PyJobTransforms.trfEnv.probeTcmallocSettings 2026-11-29 12:38:59,127 INFO Skipping inclusion of tcmalloc
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:38:59,127 INFO Setting athena preloadlibs for substep EVNTtoHITS to: $ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:38:59,127 INFO Skipping test for "--drop-and-reload" in this executor
+PyJobTransforms.trfExe._prepAthenaCommandLine 2026-11-29 12:38:59,127 INFO Updated script arguments with topoptions: ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.EVNTtoHITS.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:38:59,127 INFO Will execute script as ['athena.py', '--preloadlib=$ATLASMKLLIBDIR_PRELOAD/libintlc.so.5:$ATLASMKLLIBDIR_PRELOAD/libimf.so', 'runargs.EVNTtoHITS.py']
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:38:59,127 INFO Batch/grid running - command outputs will not be echoed. Logs for EVNTtoHITS are in log.EVNTtoHITS
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:38:59,128 INFO Now writing wrapper for substep executor EVNTtoHITS
+PyJobTransforms.trfExe._writeAthenaWrapper 2026-11-29 12:38:59,130 INFO Valgrind/VTune not engaged
+PyJobTransforms.trfExe.preExecute 2026-11-29 12:38:59,131 INFO Athena will be executed in a subshell via ['./runwrapper.EVNTtoHITS.sh']
+PyJobTransforms.trfExe.execute 2026-11-29 12:38:59,131 INFO Starting execution of EVNTtoHITS (['./runwrapper.EVNTtoHITS.sh'])
+PyJobTransforms.trfExe.execute 2026-11-29 13:43:21,874 INFO EVNTtoHITS executor returns 0
+PyJobTransforms.trfExe.validate 2026-11-29 13:43:22,878 INFO Executor EVNTtoHITS validated successfully (return code 0)
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:43:22,878 INFO Metadata generator called to obtain nentries for ('HITS.pool.root',)
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['HITS.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+PyJobTransforms.trfValidation.decide 2026-11-29 13:43:23,231 INFO Event count check for EVNT to HITS passed: found (200 output events selected from 200 processed events)
+PyJobTransforms.trfExe.validate 2026-11-29 13:43:23,231 INFO Event counting for substep EVNTtoHITS passed
+PyJobTransforms.trfExe.validate 2026-11-29 13:43:23,231 INFO Analysing memory monitor output file prmon.full.EVNTtoHITS for possible memory leak
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:43:23,234 INFO removing tails from the memory monitor data; 20% from each side
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:43:23,234 INFO fitting pss vs Time
+PyJobTransforms.trfUtils.getFittedData 2026-11-29 13:43:23,234 INFO slope of the fitted line: -110.19 KB/s (using 75 data points, chi2=83986.74)
+PyJobTransforms.trfExe.validate 2026-11-29 13:43:23,238 INFO Scanning logfile log.EVNTtoHITS for errors in substep sim
+PyJobTransforms.trfExe.validate 2026-11-29 13:43:23,301 INFO Executor EVNTtoHITS has validated successfully
+PyJobTransforms.transform.validateOutFiles 2026-11-29 13:43:23,301 INFO Validating output files
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:23,302 INFO Starting legacy (serial) file validation
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:23,302 INFO Validating data type HITS...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:23,302 INFO Validating file HITS.pool.root...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:23,302 INFO HITS.pool.root: Testing corruption...
+PyJobTransforms.trfArgClasses._readMetadata 2026-11-29 13:43:23,302 INFO Metadata generator called to obtain integrity for ('HITS.pool.root',)
+Py:PyJobTransforms.trfValidateRootFile    INFO Checking file HITS.pool.root ...
+Py:PyJobTransforms.trfValidateRootFile    INFO Setting the number of implicit ROOT threads to 4
+Py:MetaReader        INFO Current mode used: lite
+Py:MetaReader        INFO Current filenames: ['HITS.pool.root']
+Py:MetaReader        INFO MetaReader is called with the parameter "unique_tag_info_values" set to True. This is a workaround to remove all duplicate values from "/TagInfo" key
+Py:PyJobTransforms.trfValidateRootFile    INFO File HITS.pool.root looks ok.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO Corruption test passed.
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO HITS.pool.root: Testing event count...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO Event counting test passed (200 events).
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO HITS.pool.root: Checking if guid exists...
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO Guid is 895FA8BA-EBF2-11F1-8A22-FAC047D3138A
+PyJobTransforms.trfValidation.performStandardFileValidation 2026-11-29 13:43:26,376 INFO Stopping legacy (serial) file validation
+PyJobTransforms.main 2026-11-29 13:43:29,643 INFO /cvmfs/atlas.cern.ch/repo/sw/software/25.0/Athena/25.0.72/InstallArea/x86_64-el9-gcc15-opt/bin/Sim_tf.py stopped at Sun Nov 29 13:43:29 2026, trf exit code 0
+	Command being timed: "Sim_tf.py --CA --simulator FullG4MT_QS --conditionsTag default:OFLCOND-MC23-SDR-RUN3-11-02 --geometryVersion default:ATLAS-R3S-2021-03-02-00 --preInclude EVNTtoHITS:Campaigns.MC23eSimulationMultipleIoV --postInclude default:PyJobTransforms.UseFrontier --inputEVNTFile EVNT.pool.root --outputHITSFile HITS.pool.root --maxEvents 200 --jobNumber 150000 --randomSeed 150000 --multithreaded True"
+	User time (seconds): 14281.87
+	System time (seconds): 37.78
+	Percent of CPU this job got: 369%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:04:34
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 3005848
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 2188
+	Minor (reclaiming a frame) page faults: 4368860
+	Voluntary context switches: 278087
+	Involuntary context switches: 3449417
+	Swaps: 0
+	File system inputs: 175224
+	File system outputs: 257752
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

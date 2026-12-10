@@ -10,3 +10,5 @@ probe_*.txt
 multidet_*.out
 delphes/build_stock_v1/
 delphes/__pycache__/
+# the reference run keeps its logs and PROVENANCE
+!/reference/**

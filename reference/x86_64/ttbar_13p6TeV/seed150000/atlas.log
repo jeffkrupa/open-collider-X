@@ -1,0 +1,25 @@
+[atlas] container=/cvmfs/atlas.cern.ch/repo/containers/fs/singularity/x86_64-almalinux9 release=Athena,25.0.72 input=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/gen/events.hepmc3 out=/scratch/multidet_ttbar_13p6TeV_seed150000_fvaHBj/ttbar_13p6TeV_seed150000_n200/atlas
+WARNING: user: unknown userid 0
+WARNING: user: unknown userid 0
+Using Athena/25.0.72 [cmake] with platform x86_64-el9-gcc15-opt
+	at /cvmfs/atlas.cern.ch/repo/sw/software/25.0
+Unchanged: COOL_ORA_ENABLE_ADAPTIVE_OPT=Y
+[atlas] Athena 25.0.72  platform x86_64-el9-gcc15-opt on 1d231239c52a (x86_64), Sun Nov 29 12:32:03 UTC 2026
+[atlas] frontier (serverurl=http://atlascern-frontier.openhtc.io:8080/atlr)(proxyurl=http://v4f.hl-lhc.net:6082)
+[atlas] === 1_gen: Sun Nov 29 12:32:03 UTC 2026 ===
+[atlas] 1_gen 	Elapsed (wall clock) time (h:mm:ss or m:ss): 6:50.83
+[atlas] 1_gen 	Maximum resident set size (kbytes): 1427972
+[atlas] === 2_sim: Sun Nov 29 12:38:54 UTC 2026 ===
+[atlas] 2_sim 	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:04:34
+[atlas] 2_sim 	Maximum resident set size (kbytes): 3005848
+[atlas] === 3_reco: Sun Nov 29 13:43:29 UTC 2026 ===
+[atlas] 3_reco 	Elapsed (wall clock) time (h:mm:ss or m:ss): 13:01.39
+[atlas] 3_reco 	Maximum resident set size (kbytes): 4853844
+[atlas] === 4_deriv: Sun Nov 29 13:56:31 UTC 2026 ===
+[atlas] 4_deriv 	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:34.10
+[atlas] 4_deriv 	Maximum resident set size (kbytes): 4144164
+[atlas] done: Sun Nov 29 14:01:05 UTC 2026
+-rw-r--r-- 1 root root  26154382 Nov 29 13:56 AOD.pool.root
+-rw-r--r-- 1 root root  16063299 Nov 29 14:00 DAOD_PHYSLITE.out.pool.root
+-rw-r--r-- 1 root root   8652321 Nov 29 12:38 EVNT.pool.root
+-rw-r--r-- 1 root root 129454748 Nov 29 13:43 HITS.pool.root

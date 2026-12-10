@@ -1,0 +1,17 @@
+{
+  "generator": "Pythia8",
+  "pythia_version": "8.317",
+  "hepmc3_version": "3.03.01",
+  "card": "pythia.cmnd",
+  "seed": 150000,
+  "nevents": 200,
+  "mode": "pythia",
+  "dropped_malformed": 0,
+  "dropped_mixed_partonic": 0,
+  "dropped_ep_violation": 0,
+  "ep_check": true,
+  "max_ep_imbalance_gev": 9.0154e-05,
+  "sigma_gen_mb": 5.65968e-07,
+  "sigma_err_mb": 2.01126e-08,
+  "weight_sum": 200
+}
