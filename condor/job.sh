@@ -92,6 +92,7 @@ for exp in atlas cms; do
   # always: analysis-level outputs, chain scripts and configs; step logs, commands and job reports when LOGS=1
   cp -f "${OUT}/${exp}"/DAOD_*.pool.root "${OUT}/${exp}"/pflow.root "${OUT}/${exp}"/pfo_weight.root "${OUT}/${exp}"/step4_nano.root "${OUT}/${exp}"/step6_nano.root \
         "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
+  cp -f "${OUT}/${exp}"/step2_pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, CMS: which pool events each event was given (cms/run_cms.sh); every keep level
   [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${KEEPDIR}/${exp}/" 2>/dev/null
   if [ "${KEEP}" = aod ]; then
     a=AOD.pool.root; [ "${exp}" = cms ] && a=step3_reco.root   # CMS: the AODSIM (CMS_WRITE_AODSIM=1 above), not the MiniAOD

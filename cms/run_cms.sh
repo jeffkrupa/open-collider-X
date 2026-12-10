@@ -3,7 +3,7 @@
 #
 #   cms/run_cms.sh <events.hepmc2> <outdir> <seed> <nevents>
 #
-# Chain (CMSSW ${CMSSW_RELEASE}, Run-3 2024 geometry/conditions, NO pile-up, 2024 HLT menu):
+# Chain (CMSSW ${CMSSW_RELEASE}, Run-3 2024 geometry/conditions, NO pile-up unless MULTIDET_PILEUP=1 (see below), 2024 HLT menu):
 #   HepMC2 --MCFileSource--> GEN-SIM --DIGI,L1,DIGI2RAW,HLT:2024v14--> GEN-SIM-RAW
 #          --RAW2DIGI,L1Reco,RECO,RECOSIM,PAT--> AODSIM + MINIAODSIM --NANO(+PF candidates, tracks, PF clusters)--> NANOAODSIM
 # Runs inside the cmssw-el9 apptainer wrapper (the image of the host's architecture) with CVMFS, on node-local scratch (CMS_SCRATCH, default \$TMPDIR or /tmp). Conditions from the CMS Frontier/CVMFS setup done by
@@ -65,6 +65,39 @@ SOURCE_IDS=""   # appended to the --customise_commands of step 1
 [ -z "${CMS_FIRST_EVENT}" ] || SOURCE_IDS="${SOURCE_IDS}; process.source.firstEvent = cms.untracked.uint32(${CMS_FIRST_EVENT})"
 STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing in it is expanded here); the EXIT trap copies the results
 [ "${CMS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[cms] CMS_STOP_AFTER=sim: no DIGI, RECO, NANO"; echo "[cms] done: $(date)"; ls -la *.root; exit 0'
+# Pileup switch (the same two variables as atlas/run_atlas.sh). MULTIDET_PILEUP=0 (the default for now): no pileup, and
+# cms_chain.sh, cmd.* and the step configurations are byte-identical to the ones written before the switch existed.
+# MULTIDET_PILEUP=1: step 2 overlays simulated minimum-bias events on every event (classical mixing of GEN-SIM hits, no
+# premixing), scenario CMS_PILEUP_SCENARIO: the official 2024 profile (table mean 44.9; crossings -12..+3 at 25 ns, Poisson).
+#   MULTIDET_PILEUP_POOL=<dir>  the pool: the directory that holds the job directories of pileup/build_pool.sh
+#                               (<dir>/<job>/cms/step1_gensim.root; one job directory itself, <dir>/cms/step1_gensim.root,
+#                               also works). Every such file is given to the mixer. On local disk (not EOS), no blank or
+#                               comma in the path.
+#   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = CMS_NTHREADS x SEED on steps 1, 2 and 3. The engine of a
+#     module on stream i is then seeded initialSeed + i + CMS_NTHREADS x SEED, so no two jobs share a seed of any module
+#     (without it steps 2 and 3 use the release's default seeds in every job, the same pileup in every job; and stream i of
+#     job S shares its step-1 seeds with stream i-1 of job S+1). The service wraps seeds at 900,000,001: larger values are refused.
+#   Record: step2_pileup_record.root, a second output of step 2 (EDM file, one entry per event, in file order of step 2):
+#     CrossingFramePlaybackInfoNew_mix (the pool events of every crossing, what mix.playback replays) and
+#     PileupSummaryInfos_addPileupInfo (per crossing: number of collisions, true mean, z, and run:lumi:event of every pool
+#     event). With more than one stream the seeds alone do not fix which pool events an event gets (events reach the
+#     streams in scheduling order); this file does. condor/job.sh delivers it at every keep level.
+MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; CMS_PILEUP_SCENARIO="${CMS_PILEUP_SCENARIO:-2024_25ns_RunIII2024Summer24_PoissonOOTPU}"
+case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[cms] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
+PILEUP_STEP2="--pileup NoPileUp"; SEED_OFFSET=""; POOL_DIR=""   # SEED_OFFSET: one python statement, empty without pileup
+if [ "${MULTIDET_PILEUP}" = 1 ]; then
+  [ -d "${MULTIDET_PILEUP_POOL:-}" ] || { echo "[cms] MULTIDET_PILEUP=1: MULTIDET_PILEUP_POOL='${MULTIDET_PILEUP_POOL:-}' is not a directory"; exit 1; }
+  POOL_DIR="$(cd "${MULTIDET_PILEUP_POOL}" && pwd)"
+  POOL_FILES="$({ ls "${POOL_DIR}"/cms/step1_gensim.root "${POOL_DIR}"/*/cms/step1_gensim.root 2>/dev/null || true; } | LC_ALL=C sort | sed 's/^/file:/' | paste -sd, -)"
+  [ -n "${POOL_FILES}" ] || { echo "[cms] MULTIDET_PILEUP=1: no cms/step1_gensim.root or */cms/step1_gensim.root in ${POOL_DIR}"; exit 1; }
+  case "${POOL_FILES}" in *[[:space:]]*) echo "[cms] MULTIDET_PILEUP=1: blank in a pool file name under ${POOL_DIR}"; exit 1;; esac
+  [ $(( (CMS_NTHREADS + 1) * SEED + CMS_NTHREADS )) -le 900000000 ] || { echo "[cms] MULTIDET_PILEUP=1: seed ${SEED} with ${CMS_NTHREADS} streams gives engine seeds above 900,000,000 (they would wrap)"; exit 1; }
+  SEED_OFFSET="process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( CMS_NTHREADS * SEED )))"
+  PILEUP_STEP2="--pileup ${CMS_PILEUP_SCENARIO} --pileup_input ${POOL_FILES} --customise_commands \"${SEED_OFFSET}; process.pileupRecord = cms.OutputModule('PoolOutputModule', fileName = cms.untracked.string('file:step2_pileup_record.root'), outputCommands = cms.untracked.vstring('drop *', 'keep CrossingFramePlaybackInfoNew_mix_*_*', 'keep PileupSummaryInfos_addPileupInfo_*_*')); process.pileupRecord_step = cms.EndPath(process.pileupRecord); process.schedule.append(process.pileupRecord_step)\""
+  RECO_CUSTOMISE="${RECO_CUSTOMISE} --customise_commands \"${SEED_OFFSET}\""
+  SEED_OFFSET="; ${SEED_OFFSET}"   # as appended to the --customise_commands of step 1
+  echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(echo "${POOL_FILES}" | tr ',' '\n' | wc -l) pool file(s) in ${POOL_DIR}, eventSeedOffset $(( CMS_NTHREADS * SEED ))"
+fi
 
 cat > "${OUT}/cms_chain.sh" <<INNER
 #!/bin/bash
@@ -90,12 +123,12 @@ if [ ! -s step1_gensim.root ]; then
   cmsDriver.py SingleMuPt10_pythia8_cfi -s GEN,SIM \$COMMON --beamspot ${CMS_BEAMSPOT} \\
       --datatier GEN-SIM --eventcontent RAWSIM \\
       --customise HepMCTools/Relabel/hepmc_customise.customise \\
-      --customise_commands "process.RandomNumberGeneratorService.g4SimHits.initialSeed = ${SEED}; process.RandomNumberGeneratorService.VtxSmeared.initialSeed = ${SEED}${SOURCE_IDS}" \\
+      --customise_commands "process.RandomNumberGeneratorService.g4SimHits.initialSeed = ${SEED}; process.RandomNumberGeneratorService.VtxSmeared.initialSeed = ${SEED}${SOURCE_IDS}${SEED_OFFSET}" \\
       --fileout file:step1_gensim.root --python_filename step1_gensim_cfg.py
   step 1_gensim cmsRun step1_gensim_cfg.py
 fi${STOP_AFTER_SIM}
 if [ ! -s step2_digiraw.root ]; then
-  cmsDriver.py step2 -s DIGI,L1,DIGI2RAW,HLT:${CMS_HLT_MENU} \$COMMON --pileup NoPileUp \\
+  cmsDriver.py step2 -s DIGI,L1,DIGI2RAW,HLT:${CMS_HLT_MENU} \$COMMON ${PILEUP_STEP2} \\
       --datatier GEN-SIM-RAW --eventcontent RAWSIM \\
       --filein file:step1_gensim.root --fileout file:step2_digiraw.root --python_filename step2_digiraw_cfg.py
   step 2_digiraw cmsRun step2_digiraw_cfg.py
@@ -116,4 +149,4 @@ echo "[cms] done: \$(date)"; ls -la *.root; cp -f step*.root *_cfg.py log.* cmd.
 INNER
 chmod +x "${OUT}/cms_chain.sh"
 echo "[cms] wrapper=${CMS_CONTAINER_WRAPPER} release=${CMSSW_RELEASE}/${SCRAM_ARCH} input=${HEPMC} out=${OUT}"
-el9_exec cms "${OUT}" "${OUT}/cms_chain.sh" "${REPO}" "${OUT}"   # the cmssw-el9 wrapper; MULTIDET_NATIVE=1: directly (scripts/common.sh)
+el9_exec cms "${OUT}" "${OUT}/cms_chain.sh" "${REPO}" "${OUT}" ${POOL_DIR:+"${POOL_DIR}"}   # the cmssw-el9 wrapper; MULTIDET_NATIVE=1: directly (scripts/common.sh)

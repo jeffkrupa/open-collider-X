@@ -41,6 +41,7 @@ for d in ${DETS}; do case "${d}" in atlas|cms) STEPS="${STEPS} ${d}";; *) echo "
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 echo "[pool] card=${CARD} seed=${SEED} nevents=${NEV} detectors='${DETS}' events ${FIRST}..$(( FIRST + NEV - 1 )) (CMS luminosity block ${SEED}) -> ${OUT}"
 
+export MULTIDET_PILEUP=0   # a pool job mixes nothing and needs no pool, whatever the caller's environment says
 export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
 export CMS_STOP_AFTER=sim CMS_FIRST_LUMI="${SEED}" CMS_FIRST_EVENT="${FIRST}"
 STEPS="${STEPS}" "${REPO}/run_all.sh" "${CARD}" "${SEED}" "${NEV}" "${OUT}"
