@@ -33,6 +33,10 @@ ATLAS_PFLOW_DUMP="${ATLAS_PFLOW_DUMP:-0}"                        # 1: also write
 # is already set; the value in force is printed after asetup. Empty leaves the default of asetup for this host. The
 # conditions tag and geometry are unchanged, only the route to the conditions.
 ATLAS_FRONTIER_SERVER="${ATLAS_FRONTIER_SERVER:-}"
+# Conditions knob (NOT physics): ATLAS_SETUP_EXTRA (default empty) is a file sourced right after asetup. config/site/offline
+# names the one that comes with a local replica of the conditions (containers/run3/selfcontained/conditions.sh: it unsets
+# FRONTIER_SERVER and points CORAL_DBLOOKUP_PATH at SQLite files), so the same tags are read from files, without network.
+SETUP_EXTRA=""; [ -z "${ATLAS_SETUP_EXTRA:-}" ] || SETUP_EXTRA=$'\n'"[ -r '${ATLAS_SETUP_EXTRA}' ] || { echo '[atlas] ATLAS_SETUP_EXTRA: cannot read ${ATLAS_SETUP_EXTRA}'; exit 1; }; source '${ATLAS_SETUP_EXTRA}'; echo '[atlas] sourced ${ATLAS_SETUP_EXTRA} (ATLAS_SETUP_EXTRA)'"
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
 # The inner script runs inside the container. It is written to the output dir so the exact
@@ -45,7 +49,7 @@ export ATLAS_LOCAL_ROOT_BASE=/cvmfs/atlas.cern.ch/repo/ATLASLocalRootBase
 if [ -n '${ATLAS_FRONTIER_SERVER}' ]; then export FRONTIER_SERVER='${ATLAS_FRONTIER_SERVER}'; fi   # site knob, kept by asetup
 set +e   # atlasLocalSetup/asetup do not survive errexit
 source \${ATLAS_LOCAL_ROOT_BASE}/user/atlasLocalSetup.sh -q
-asetup Athena,${ATHENA_RELEASE}
+asetup Athena,${ATHENA_RELEASE}${SETUP_EXTRA}
 set -e
 command -v Sim_tf.py >/dev/null || { echo "[atlas] asetup Athena,${ATHENA_RELEASE} failed"; exit 1; }
 unset X509_USER_PROXY
@@ -86,4 +90,4 @@ INNER
 chmod +x "${OUT}/atlas_chain.sh"
 
 echo "[atlas] container=${ATLAS_CONTAINER} release=Athena,${ATHENA_RELEASE} input=${HEPMC} out=${OUT}"
-exec apptainer exec --no-home --pwd "${OUT}" $(apptainer_binds) -B "${REPO}" -B "${OUT}" "${ATLAS_CONTAINER}" bash "${OUT}/atlas_chain.sh"
+el9_exec atlas "${OUT}" "${OUT}/atlas_chain.sh" "${REPO}" "${OUT}"   # apptainer into ATLAS_CONTAINER; MULTIDET_NATIVE=1: directly (scripts/common.sh)

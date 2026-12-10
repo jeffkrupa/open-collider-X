@@ -16,4 +16,4 @@ rm -rf HepMCTools && cp -r "${REPO}/cms/HepMCTools" . && rm -rf HepMCTools/UL16T
 scram b -j 4 > "${WORK}/scram_build.log" 2>&1 || { tail -30 "${WORK}/scram_build.log"; exit 1; }
 echo "[cms] built ${CMSSW_RELEASE} (${SCRAM_ARCH}) + HepMCTools/Relabel in ${WORK}/${CMSSW_RELEASE}"
 INNER
-exec "${CMS_CONTAINER_WRAPPER}" --no-home --pwd "${WORK}" $(apptainer_binds) -B "${REPO}" -- bash "${WORK}/build_inner.sh"
+el9_exec cms "${WORK}" "${WORK}/build_inner.sh" "${REPO}"   # the cmssw-el9 wrapper; MULTIDET_NATIVE=1: directly (scripts/common.sh)

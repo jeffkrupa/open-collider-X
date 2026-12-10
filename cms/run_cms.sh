@@ -24,6 +24,12 @@ if [ -n "${CMS_SITE:-}" ]; then
   for f in JobConfig/site-local-config.xml storage.json; do [ -f "${SITECONF_DIR}/${f}" ] || { echo "[cms] CMS_SITE=${CMS_SITE}: no ${SITECONF_DIR}/${f}"; exit 1; }; done
   SITECONF_SETUP="export SITECONFIG_PATH=\"${SITECONF_DIR}\"; echo \"[cms] CMS_SITE=${CMS_SITE}: SITECONFIG_PATH=\${SITECONFIG_PATH}\""
 fi
+# Conditions knob (NOT physics): CMS_LOCAL_CONDITIONS=1 (config/site/offline) goes with a CMS_CONDITIONS of the form
+# <global tag>,sqlite_file:<path>, a local copy of that tag. The customise points every other conditions source of a step
+# at the same file (cms/HepMCTools/Relabel/python/offline_customise.py), and FRONTIER_SERVER, which the Frontier client
+# obeys when it is set, is unset: nothing is read over the network, and a record missing from the file fails at once.
+LOCAL_COND=""
+if [ "${CMS_LOCAL_CONDITIONS:-0}" = 1 ]; then LOCAL_COND=" --customise HepMCTools/Relabel/offline_customise.customise"; SITECONF_SETUP="unset FRONTIER_SERVER; ${SITECONF_SETUP}"; fi
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"; HEPMC="$(readlink -f "${HEPMC}")"
 WORK="${CMS_WORK_AREA:-${REPO}/cms/build}"
 [ -d "${WORK}/${CMSSW_RELEASE}/src/HepMCTools" ] || bash "${REPO}/cms/build.sh"
@@ -62,7 +68,7 @@ cp -f "${OUT}"/step*.root "\${WORK}/" 2>/dev/null || true
 cd "\${WORK}"
 echo "[cms] \$CMSSW_VERSION (\$SCRAM_ARCH) on \$(hostname), \$(date); scratch \${WORK}"
 ln -sf "${HEPMC}" ./events.hepmc          # hepmc_customise.py reads file:events.hepmc from the CWD (plain ASCII read, fine on EOS)
-COMMON="--conditions ${CMS_CONDITIONS} --era ${CMS_ERA} --geometry DB:Extended --mc -n ${NEV} --nThreads ${CMS_NTHREADS} --no_exec"
+COMMON="--conditions ${CMS_CONDITIONS} --era ${CMS_ERA} --geometry DB:Extended --mc -n ${NEV} --nThreads ${CMS_NTHREADS} --no_exec${LOCAL_COND}"
 
 step() { local name=\$1; shift; echo "[cms] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[cms] \$name FAILED (see ${OUT}/log.\$name)"; grep -B2 -A12 -m1 "Exception\|Fatal\|Error" "log.\$name" | head -40; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[cms] \$name /"; }
 
@@ -96,4 +102,4 @@ echo "[cms] done: \$(date)"; ls -la *.root; cp -f step*.root *_cfg.py log.* cmd.
 INNER
 chmod +x "${OUT}/cms_chain.sh"
 echo "[cms] wrapper=${CMS_CONTAINER_WRAPPER} release=${CMSSW_RELEASE}/${SCRAM_ARCH} input=${HEPMC} out=${OUT}"
-exec "${CMS_CONTAINER_WRAPPER}" --no-home --pwd "${OUT}" $(apptainer_binds) -B "${REPO}" -B "${OUT}" -- bash "${OUT}/cms_chain.sh"
+el9_exec cms "${OUT}" "${OUT}/cms_chain.sh" "${REPO}" "${OUT}"   # the cmssw-el9 wrapper; MULTIDET_NATIVE=1: directly (scripts/common.sh)

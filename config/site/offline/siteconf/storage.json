@@ -1,0 +1,16 @@
+[
+  {
+    "site": "T3_XX_Offline",
+    "volume": "CMS_Global_Redirector",
+    "protocols": [
+      {
+        "protocol": "XRootD",
+        "access": "global-ro",
+        "prefix": "root://cms-xrd-global.cern.ch/"
+      }
+    ],
+    "type": "DISK",
+    "rse": null,
+    "fts": []
+  }
+]

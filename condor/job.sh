@@ -50,7 +50,7 @@ echo "[job] host=$(hostname) cpus=${CPUS} scratch=${SCRATCH} start=$(date)"; kli
 if [ -f repo.tar.gz ]; then rm -rf repo && mkdir -p repo && tar xzf repo.tar.gz -C repo && REPO="${SCRATCH}/repo"; echo "[job] repo from tarball: $(head -1 repo/PROVENANCE)"
 elif [ -n "${REPO}" ] && [ -f "${REPO}/run_all.sh" ]; then echo "[job] repo from ${REPO}"
 else echo "[job] no repo.tar.gz and no usable REPO"; exit 1; fi
-export TMPDIR="${SCRATCH}" CMS_WORK_AREA="${SCRATCH}/cmswork"
+export TMPDIR="${SCRATCH}" CMS_WORK_AREA="${CMS_WORK_AREA:-${SCRATCH}/cmswork}"   # a CMS_WORK_AREA set by the caller (built beforehand: self-contained image) is used and left in place
 [ "${KEEP}" = aod ] && export CMS_WRITE_AODSIM=1   # the CMS AODSIM is only written on request (cms/run_cms.sh); keep=aod needs it
 source "${REPO}/scripts/common.sh"
 OUT="${SCRATCH}/${PROC}_seed${SEED}_n${NEV}"
@@ -118,7 +118,7 @@ if deliver "${KEEPDIR}" "${FINAL}"; then echo "[job] delivered to ${FINAL}"; els
 # --- clean up: HTCondor wipes its scratch dir, Slurm / shared scratch does not. Only what this job created, and only
 # once the results are delivered (rc < 100); the scratch dir itself only if it is this job's own and now empty.
 if [ "${rc}" -lt 100 ]; then
-  rm -rf "${OUT}" "${SCRATCH}/keep" "${SCRATCH}/repo" "${SCRATCH}/repo.tar.gz" "${CMS_WORK_AREA}"
+  rm -rf "${OUT}" "${SCRATCH}/keep" "${SCRATCH}/repo" "${SCRATCH}/repo.tar.gz" "${SCRATCH}/cmswork"
   [ -n "${SLURM_TMPDIR:-}" ] && { cd /; rmdir "${SCRATCH}" 2>/dev/null; }
 else
   echo "[job] delivery failed: results left in ${KEEPDIR}"

@@ -1,0 +1,29 @@
+<site-local-config>
+  <!--
+    CMS site configuration for jobs without network: the conditions are read from a local SQLite file
+    (CMS_CONDITIONS=<global tag>,sqlite_file:<path> with CMS_LOCAL_CONDITIONS=1, config/site/offline/site.env). Selected
+    with CMS_SITE=offline (cms/run_cms.sh), which points SITECONFIG_PATH at this directory's parent. Site knob only: global
+    tag, era, beamspot and all cmsDriver steps are unchanged.
+
+    calib-data: CMSSW requires a Frontier server here. No conditions source uses it in this configuration; the address
+    is the local discard port, where nothing listens, so that a query which still went to Frontier (a conditions source
+    that was not pointed at the SQLite file) is refused at once and fails the step, with or without network.
+
+    data-access: CMSSW 14 builds a file locator from this entry and ../storage.json for every input source, also when
+    all inputs are file: paths, as they are in this chain. The entry is required but never used to resolve a name.
+  -->
+  <site name="T3_XX_Offline">
+    <data-access>
+      <catalog volume="CMS_Global_Redirector" protocol="XRootD"/>
+    </data-access>
+    <calib-data>
+      <frontier-connect>
+        <server url="http://127.0.0.1:9/FrontierOffline"/>
+      </frontier-connect>
+    </calib-data>
+    <source-config>
+      <cache-hint value="application-only"/>
+      <read-hint value="auto-detect"/>
+    </source-config>
+  </site>
+</site-local-config>

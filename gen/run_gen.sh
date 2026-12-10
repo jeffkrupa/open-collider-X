@@ -22,12 +22,14 @@ if [ -z "${GEN_IN_CONTAINER:-}" ] && ! grep -qs 'platform:el9' /etc/os-release; 
   GEN_IN_CONTAINER=1 exec apptainer exec --no-home $(apptainer_binds) -B "${REPO}" -B "${OUT}" "${ATLAS_CONTAINER}" \
     bash "${REPO}/gen/run_gen.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}"
 fi
-[ -x "${REPO}/gen/build/gen_hepmc" ] || bash "${REPO}/gen/build.sh"
+GEN_BIN="${GEN_BIN:-}"   # knob: a generator binary built beforehand (the self-contained image has one); default: gen/build/gen_hepmc, built on first use
+if [ -z "${GEN_BIN}" ]; then GEN_BIN="${REPO}/gen/build/gen_hepmc"; [ -x "${GEN_BIN}" ] || bash "${REPO}/gen/build.sh"; fi
+[ -x "${GEN_BIN}" ] || { echo "[gen] no generator binary ${GEN_BIN}"; exit 1; }
 source "${REPO}/gen/env_lcg.sh"
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 cp "${CARD}" "${OUT}/pythia.cmnd"
 echo "[gen] ${PROC} seed=${SEED} nev=${NEV} -> ${OUT}"
 TIMEV=""; [ -x /usr/bin/time ] && TIMEV="/usr/bin/time -v -o ${OUT}/gen.time"   # wall, user+sys, peak RSS, exit status (scripts/qa.py)
-( cd "${OUT}" && ${TIMEV} "${REPO}/gen/build/gen_hepmc" pythia.cmnd "${SEED}" "${NEV}" events ) > "${OUT}/gen.log" 2>&1
+( cd "${OUT}" && ${TIMEV} "${GEN_BIN}" pythia.cmnd "${SEED}" "${NEV}" events ) > "${OUT}/gen.log" 2>&1
 tail -1 "${OUT}/gen.log"
 sha256sum "${OUT}/events.hepmc3" "${OUT}/events.hepmc2" | tee "${OUT}/SHA256SUMS"

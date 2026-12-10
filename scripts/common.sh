@@ -1,7 +1,13 @@
 # Shared shell helpers, sourced by every run script.
 
+# MULTIDET_NATIVE=1 (set by the self-contained image, containers/run3/selfcontained): this userland IS the EL9 image, with
+# the releases at their /cvmfs paths, and no script enters a container: el9_exec below runs the chains here, and the two
+# flags make gen/run_gen.sh, scripts/qa.sh and scripts/compare_seeds.sh run here whatever /etc/os-release says.
+is_native() { [ "${MULTIDET_NATIVE:-0}" = 1 ]; }
+is_native && export GEN_IN_CONTAINER=1 CMP_IN_CONTAINER=1
+
 # Sites without a system apptainer (e.g. NERSC Perlmutter): use the unprivileged one distributed on CVMFS.
-command -v apptainer >/dev/null 2>&1 || PATH="${PATH}:/cvmfs/oasis.opensciencegrid.org/mis/apptainer/bin"
+is_native || command -v apptainer >/dev/null 2>&1 || PATH="${PATH}:/cvmfs/oasis.opensciencegrid.org/mis/apptainer/bin"
 
 # `mkdir -p /eos/...` fails on the EOS FUSE mount when an existing ancestor is only traversable via
 # EOS ACLs (coreutils tries chdir/mkdir on each ancestor). Create only the components that are missing.
@@ -28,6 +34,16 @@ apptainer_binds() {
     [ -n "$sd" ] && [ -d "$sd" ] && case "$sd" in /tmp|/tmp/*|/eos/*) ;; *) b="$b -B $sd";; esac
   done
   echo "$b"
+}
+# el9_exec <atlas|cms> <dir> <script> [<dir to bind>...]: replace this shell by `bash <script>` running in <dir> in the EL9
+# userland of that experiment: the ATLAS AlmaLinux 9 image (apptainer) or cmssw/el9 (the cmssw-el9 wrapper), with the
+# site's binds and the given directories; with MULTIDET_NATIVE=1, directly here. Needs config/versions.env sourced.
+el9_exec() {
+  local exp="$1" dir="$2" script="$3" b=() d; shift 3
+  if is_native; then echo "[${exp}] MULTIDET_NATIVE=1: no container, ${script} runs in this userland"; cd "${dir}" || return 1; exec bash "${script}"; fi
+  for d in "$@"; do b+=(-B "$d"); done
+  [ "${exp}" != cms ] || exec "${CMS_CONTAINER_WRAPPER}" --no-home --pwd "${dir}" $(apptainer_binds) "${b[@]}" -- bash "${script}"
+  exec apptainer exec --no-home --pwd "${dir}" $(apptainer_binds) "${b[@]}" "${ATLAS_CONTAINER}" bash "${script}"
 }
 
 # --- Storage: input and output locations are a path on a mounted filesystem (shared FS, EOS FUSE) or an xrootd URL
@@ -70,7 +86,7 @@ xrd() {
   local tool=$1; shift
   if command -v "${tool}" >/dev/null 2>&1; then "${tool}" "$@"; return; fi
   local repo; repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  if grep -qs 'platform:el9' /etc/os-release; then ( source "${repo}/gen/env_lcg.sh" >/dev/null 2>&1; "${tool}" "$@" ); return; fi
+  if is_native || grep -qs 'platform:el9' /etc/os-release; then ( source "${repo}/gen/env_lcg.sh" >/dev/null 2>&1; "${tool}" "$@" ); return; fi
   source "${repo}/config/versions.env"
   apptainer exec --no-home $(apptainer_binds) -B "${repo}" -B "${PWD}" "${ATLAS_CONTAINER}" \
     bash -c 'source "$0/gen/env_lcg.sh" >/dev/null 2>&1; exec "$@"' "${repo}" "${tool}" "$@"

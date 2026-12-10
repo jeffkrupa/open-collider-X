@@ -24,6 +24,12 @@
 #                  with all cores below 8.
 #   REPO_TARBALL   the repository to run (default: the one built into the image, /opt/multidet/repo.tar.gz)
 #
+# Self-contained image (containers/run3/selfcontained; its ENV sets MULTIDET_NATIVE=1): the image is itself the EL9
+# userland and holds the releases as plain directories at their /cvmfs paths. Nothing is bound and no container is entered
+# (no apptainer, no user namespaces): the preflight then checks the pins' paths in the image, not the CVMFS OS images, and
+# HOME is the task's scratch directory. With MULTIDET_SITE=offline the conditions are local files too (their paths are
+# checked as well), and the job needs no network.
+#
 # Architecture. The image exists for linux/amd64 and linux/arm64, and so does every release the chain uses
 # (config/versions.env picks the builds of the host, `uname -m`): the whole chain is native on both, nothing is emulated.
 # Before the job starts, this entry point checks that the host's builds are visible under /cvmfs and that apptainer can
@@ -71,6 +77,7 @@ cgroup_cpus() {
 }
 
 # preflight (see the header): the pins of this host's architecture, their paths under /cvmfs, and apptainer into the EL9 image
+# (MULTIDET_NATIVE=1: the pins' paths in this image only), and the files of local conditions if the knobs name any
 HOST_ARCH="$(uname -m)"
 PINS="$(from_tar config/versions.env)" || { echo "[multidet-run3] no config/versions.env in ${REPO_TARBALL}"; exit 2; }
 PIN_CHECK='
@@ -79,17 +86,24 @@ echo "image ${ATLAS_CONTAINER}"
 for p in "/cvmfs/sft.cern.ch/lcg/views/${LCG_RELEASE}/${LCG_PLATFORM}/setup.sh" "${ATLAS_CONTAINER}/usr/bin/bash" "${CMS_CONTAINER_WRAPPER}" \
          "/cvmfs/cms.cern.ch/${SCRAM_ARCH}/cms/cmssw/${CMSSW_RELEASE}/src" "/cvmfs/unpacked.cern.ch/registry.hub.docker.com/cmssw/el9:${MULTIDET_ARCH}/usr/bin/bash" \
          "/cvmfs/atlas-condb.cern.ch/repo"; do
+  # MULTIDET_NATIVE=1: no OS image is entered, and atlas-condb holds only the files the local conditions name
+  case "${MULTIDET_NATIVE:-0}${p}" in 1"${ATLAS_CONTAINER}"/*|1"${CMS_CONTAINER_WRAPPER}"|1/cvmfs/unpacked.cern.ch/*|1/cvmfs/atlas-condb.cern.ch/repo) continue;; esac
   [ -e "${p}" ] || echo "missing ${p}"
 done
+# local conditions (site offline): the file sourced after asetup, and the SQLite file of a CMS_CONDITIONS <tag>,sqlite_file:<path>
+SQL=""; case "${CMS_CONDITIONS:-}" in *,sqlite_file:*) SQL="${CMS_CONDITIONS##*,sqlite_file:}";; esac
+for p in "${ATLAS_SETUP_EXTRA:-}" "${SQL}"; do [ -z "${p}" ] || [ -e "${p}" ] || echo "missing ${p}"; done
 ls -d "/cvmfs/atlas.cern.ch/repo/sw/software/${ATHENA_RELEASE%.*}/Athena/${ATHENA_RELEASE}/InstallArea/${MULTIDET_ARCH}"-* >/dev/null 2>&1 \
   || echo "missing /cvmfs/atlas.cern.ch/repo/sw/software/${ATHENA_RELEASE%.*}/Athena/${ATHENA_RELEASE}/InstallArea/${MULTIDET_ARCH}-*"'
 PRE="$(bash -c "${PINS}"$'\n'"${PIN_CHECK}" 2>&1)" || { echo "[multidet-run3] ${PRE}"; exit 2; }
 echo "[multidet-run3] host ${HOST_ARCH}: $(sed -n '1p' <<< "${PRE}")"
 if grep -q '^missing ' <<< "${PRE}"; then
-  echo "[multidet-run3] not found (is /cvmfs bound into the container, with sft, atlas, atlas-condb, cms and unpacked?):"; grep '^missing ' <<< "${PRE}" | sed 's/^missing /  /'; exit 2
+  hint="is /cvmfs bound into the container, with sft, atlas, atlas-condb, cms and unpacked?"
+  [ "${MULTIDET_NATIVE:-0}" != 1 ] || hint="MULTIDET_NATIVE=1: the releases, and with site offline the conditions files, are expected inside this image"
+  echo "[multidet-run3] not found (${hint}):"; grep '^missing ' <<< "${PRE}" | sed 's/^missing /  /'; exit 2
 fi
 EL9="$(sed -n 's/^image //p' <<< "${PRE}")"
-probe="$(apptainer exec --no-home "${EL9}" uname -m 2>/dev/null)" || true
+probe="${HOST_ARCH}"; [ "${MULTIDET_NATIVE:-0}" = 1 ] || probe="$(apptainer exec --no-home "${EL9}" uname -m 2>/dev/null)" || true   # native: nothing to enter
 if [ "${probe}" != "${HOST_ARCH}" ]; then
   echo "[multidet-run3] apptainer cannot enter ${EL9} (\`uname -m\` in it gave '${probe}', expected ${HOST_ARCH})."
   echo "[multidet-run3] The container must allow unprivileged user namespaces (see the header). apptainer:"
@@ -105,6 +119,7 @@ SCRATCH_BASE="${SCRATCH_BASE:-/scratch}"; { [ -d "${SCRATCH_BASE}" ] && [ -w "${
 TASKDIR="$(mktemp -d "${SCRATCH_BASE}/multidet_${PROCESS}_seed${SEED}_XXXXXX")"
 unset _CONDOR_SCRATCH_DIR SLURM_TMPDIR; export TMPDIR="${TASKDIR}"
 export USER="${USER:-$(id -un 2>/dev/null || echo multidet)}"
+[ "${MULTIDET_NATIVE:-0}" != 1 ] || export HOME="${TASKDIR}"   # native: the tools run in this userland; what they write to HOME goes with the task directory
 
 echo "[multidet-run3] image: $(tr '\n' ' ' 2>/dev/null < "${IMG}/IMAGE_INFO")host=${HOST_ARCH}"
 echo "[multidet-run3] repository: $(from_tar PROVENANCE | head -1); ${PROCESS} seed ${SEED} n ${NEVENTS} -> ${FINAL} keep=${KEEP} hepmc=${HEPMC}; cpus ${CPUS}; scratch ${TASKDIR}"
