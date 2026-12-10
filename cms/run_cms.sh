@@ -29,7 +29,7 @@ fi
 # at the same file (cms/HepMCTools/Relabel/python/offline_customise.py), and FRONTIER_SERVER, which the Frontier client
 # obeys when it is set, is unset: nothing is read over the network, and a record missing from the file fails at once.
 LOCAL_COND=""
-if [ "${CMS_LOCAL_CONDITIONS:-0}" = 1 ]; then LOCAL_COND=" --customise HepMCTools/Relabel/offline_customise.customise"; SITECONF_SETUP="unset FRONTIER_SERVER; ${SITECONF_SETUP}"; fi
+if [ "${CMS_LOCAL_CONDITIONS:-0}" = 1 ]; then LOCAL_COND=" --customise HepMCTools/Relabel/offline_customise.localConditions"; SITECONF_SETUP="unset FRONTIER_SERVER; ${SITECONF_SETUP}"; fi
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"; HEPMC="$(readlink -f "${HEPMC}")"
 WORK="${CMS_WORK_AREA:-${REPO}/cms/build}"
 [ -d "${WORK}/${CMSSW_RELEASE}/src/HepMCTools" ] || bash "${REPO}/cms/build.sh"
