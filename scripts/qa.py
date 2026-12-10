@@ -78,7 +78,16 @@ def has(tree, name):
     except Exception: return False
 
 
-def get(tree, name): return tree[name].array()
+def no_objects(tree, name):
+    """True if the xAOD container of the dynamic branch `name` ('XAuxDyn.var') is in the file ('XAux.') without any dynamic branch:
+    a container with no object in any event of the file is written like that (the jets of a particle gun: seen for 1 photon-gun event)"""
+    c = name.split("AuxDyn.")[0]
+    return "AuxDyn." in name and c != "EventInfo" and has(tree, c + "Aux.") and not any(k.startswith(c + "AuxDyn.") for k in tree.keys())
+
+
+def get(tree, name):
+    if not has(tree, name) and no_objects(tree, name): return ak.unflatten(np.zeros(0, np.float32), np.zeros(tree.num_entries, np.int64))   # no object in any event
+    return tree[name].array()
 
 
 def quantities_atlas(t):
@@ -100,7 +109,7 @@ def quantities_cms(t):
     return q
 
 
-def required(tree, names): return [n for n in names if not has(tree, n)]
+def required(tree, names): return [n for n in names if not has(tree, n) and not no_objects(tree, n)]
 
 
 def finite(a): return bool(np.isfinite(ak.to_numpy(ak.flatten(ak.fill_none(a, 0), axis=None))).all()) if len(a) else True
@@ -398,8 +407,9 @@ def main():
     for name, fn, req, tree in (("atlas", quantities_atlas, [A[k] for k in ("event", "trk_theta", "trk_qop", "cl_e", "cl_eta", "pfo_c_pt", "pfo_c_phi", "pfo_n_pt", "pfo_n_phi", "jet_pt", "vtx_type")], tr.get("atlas")),
                                 ("cms", quantities_cms, [C[k] for k in ("event", "trk_pt", "pfc_pt", "jet_pt", "met", "npv")] + [C[f"cl_{k}_{x}"] for k in CL for x in ("e", "eta")], tr.get("cms"))):
         if tree is None: continue
-        miss = required(tree, req)
-        check(f"{name}_collections", not miss, {"missing": miss} if miss else f"{len(req)} branches present", "tracks, clusters, particle-flow objects, jets, MET, vertices, event number present")
+        miss = required(tree, req); noobj = [n for n in req if not has(tree, n) and n not in miss]
+        check(f"{name}_collections", not miss, {"missing": miss} if miss else {"present": len(req) - len(noobj), "container_with_no_object_in_any_event": noobj} if noobj else f"{len(req)} branches present",
+              "tracks, clusters, particle-flow objects, jets, MET, vertices, event number present (an xAOD container with no object in any event has no dynamic branches: reported, not a failure)")
         if miss: continue
         try:
             q = fn(tree)
