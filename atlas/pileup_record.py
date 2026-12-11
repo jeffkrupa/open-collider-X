@@ -28,7 +28,11 @@ Tree "job", one entry: seed, job_number, n_events, split (1: four beam-spot sub-
   per event, sorted), profile_mu / profile_events (the whole campaign profile), check_events, check_mu, check_pool (1 passed,
   0 failed, -1 not done).
 
-Checks (exit status 1 if one fails, the file is written all the same):
+The file is written as <out>.part and gets its name only after the checks: if one fails (exit status 1) it is left as
+<out>.failed, for diagnosis, and no <out> exists, so that a rerun of the chain in the same directory (which runs this tool
+when <out> is missing) cannot pass on a record whose check failed.
+
+Checks:
   events  the RDO holds exactly --nevents signal events, each once
   mu      the sampled mu values are, as a set with multiplicities, the slice of the profile that the release assigns to this
           job number, number of events and split (computed here with the release's own functions, as
@@ -193,7 +197,11 @@ def main():
         ok["pool"] = int(not bad and k == n)
         if not ok["pool"]: msg.append(f"pool: {len(bad)} of {n} signal events do not hold the pool events of a sequential read from the start positions {starts} (first: events {bad[:8]})")
 
-    fo = ROOT.TFile.Open(a.out, "RECREATE"); t = ROOT.TTree("pileup", "pileup of each signal event (ATLAS digitisation)")
+    part, failed = a.out + ".part", a.out + ".failed"   # <out> itself only after the checks (see the top)
+    for p in (a.out, failed):
+        if os.path.exists(p): os.remove(p)
+    fo = ROOT.TFile.Open(part, "RECREATE"); t = ROOT.TTree("pileup", "pileup of each signal event (ATLAS digitisation)")
+    if not fo or fo.IsZombie(): raise RuntimeError(f"cannot write {part}")
     Q = lambda: array.array("Q", [0]); I = lambda: array.array("i", [0]); F = lambda: array.array("f", [0.]); L = lambda: array.array("q", [0])
     b = dict(event=Q(), run=I(), lumiBlock=I(), lumiBlock_sim=I(), bcid=I(), mu=F(), mu_actual=F(), mixture_lo=Q(), mixture_hi=Q(), n_pileup=I(), n_intime=I(), pos_first=L())
     code = dict(event="l", run="I", lumiBlock="I", lumiBlock_sim="I", bcid="I", mu="F", mu_actual="F", mixture_lo="l", mixture_hi="l", n_pileup="I", n_intime="I", pos_first="L")
@@ -220,12 +228,14 @@ def main():
         for x in vals: v.push_back(x)
         j.Branch(k, v)
     j.Fill(); j.Write(); fo.Close()
+    final = failed if msg else a.out; os.replace(part, final)
 
     mus = [e["mu"] for e in ev]; npu = [len(e["pu_event"]) for e in ev]
     print(f"[pileup_record] {n} signal events, mu {min(mus):.1f}..{max(mus):.1f} mean {sum(mus) / n:.2f}; pool events per signal event {min(npu)}..{max(npu)} mean {sum(npu) / n:.0f}, "
-          f"{sum(npu)} in all; pool {len(pool_ev)} events in {len(a.pool)} files, sub-job starts {starts}; {other} events digitised in another beam-spot interval than simulated; wrote {a.out} ({os.path.getsize(a.out)} bytes)")
+          f"{sum(npu)} in all; pool {len(pool_ev)} events in {len(a.pool)} files, sub-job starts {starts}; {other} events digitised in another beam-spot interval than simulated; wrote {final} ({os.path.getsize(final)} bytes)")
     print("[pileup_record] checks: " + ", ".join(f"{k} {'passed' if v == 1 else 'FAILED' if v == 0 else 'not done'}" for k, v in ok.items()))
     for m in msg: print(f"[pileup_record] FAILED {m}")
+    if msg: print(f"[pileup_record] a check failed: the record is left as {failed}, there is no {a.out}")
     return 1 if msg else 0
 
 
