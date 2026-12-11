@@ -1,6 +1,7 @@
 #!/bin/bash
 # multidet-run3: entry point of the Run 3 job image (containers/run3/Containerfile). Runs one seed through the
-# repository's own condor/job.sh, unchanged: generator + ATLAS MC23e + CMS 2024 (no pile-up), keep tier, delivery, cleanup.
+# repository's own condor/job.sh, unchanged: generator + ATLAS MC23e + CMS 2024 (pile-up off by default: MULTIDET_PILEUP, see
+# docs/CONTAINERS.md "Pileup"), keep tier, delivery, cleanup.
 #
 #   <run> multidet-run3 <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]      (as condor/job.sh)
 #   <run> -e PROCESS=ttbar_13p6TeV -e SEED0=150000 -e FINAL_BASE=/out/ttbar_13p6TeV multidet-run3       (array form)

@@ -31,7 +31,7 @@ directory at the end. Under docker it runs as root, so the files in `/data/out` 
 |---|---|
 | Cores | `--cpus N` (the job reads the container's CPU quota) or `-e MULTIDET_CPUS=N` (wins over the quota). With neither it takes every CPU it sees. With 8 or more, ATLAS and CMS run side by side with 4 threads each: **one job never uses more than 8 cores**; fill a larger machine with several containers, each with its own seed and final directory. Below 8: ATLAS, then CMS, each with all cores (not measured). |
 | Keep level | 5th argument: `min`, `aod`, `std`, `all`. Measured without pileup on lxplus9110 [C]: `min` 0.12, `std` 0.39, `all` 3.5 MB per event; `aod` `PLACEHOLDER`. |
-| Pileup | Off. Pileup is the extra collisions that happen at the same time as each event in real LHC running. `-e MULTIDET_PILEUP=1 -e MULTIDET_PILEUP_POOL=<dir>` turns it on, but needs a pool of pre-simulated collisions that is not in the image (see Limits). |
+| Pileup | Off. Pileup is the extra collisions that happen at the same time as each event in real LHC running. `-v <pool>:<dir> -e MULTIDET_PILEUP=1 -e MULTIDET_PILEUP_POOL=<dir>` turns it on, but needs a pool of pre-simulated collisions that is not in the image (see Limits; `docs/CONTAINERS.md`, "Pileup"). |
 
 - SELinux enforcing (`getenforce` prints `Enforcing`): add `--security-opt label=disable`; without it the bound directories
   cannot be written and the job stops at once with exit code 2. Do not use `:z` on the binds instead: it relabels host files.
@@ -170,7 +170,7 @@ named machine `PLACEHOLDER`; whole-job memory in the image `PLACEHOLDER`; keep=a
 - The image has never been built or run; all numbers come from the same chain outside it.
 - Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
 - With pileup the job needed 14.2 to 14.7 GiB at 8 cores [D]; it never ran under a memory limit near that.
-- Seeds: digits only, no leading zero; with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
+- Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since a commit after a209a56); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
 - The same seed gives the same generated events: give every job its own seed.
 - One job uses at most 8 cores; fewer than 8 has not been measured.
 - A, E and F ran under `strace`, which slows file access; B started each step on an empty software cache (3 to 14 min).
@@ -191,15 +191,24 @@ Send to `<contact>`:
 
 > Replaces the pileup lines above only once the default changes. Pending decision; nothing below is in the image.
 >
-> - Pileup is on by default; `-e MULTIDET_PILEUP=0` turns it off. Pool: `PLACEHOLDER` (in the image at `PLACEHOLDER`, or bound
->   with `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`), size `PLACEHOLDER` GB.
+> - Pileup is on by default (the one default in `scripts/common.sh` set to 1); `-e MULTIDET_PILEUP=0` turns it off. Pool:
+>   `PLACEHOLDER` (in the image at `PLACEHOLDER`, or bound with `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`), size
+>   `PLACEHOLDER` GB. A missing, unreadable or empty pool, or a setting other than 0 or 1, stops the job at the start with
+>   exit code 2.
+> - Pool limits, checked at the start from the pool's `pool_manifest.txt`: at least 4,000 ATLAS and 1,500 CMS events, CMS
+>   files of at most 5 events; the ATLAS pool is read thinned (`ATLAS_PILEUP_READ=thin:0.1:1`). For a small test pool:
+>   `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`. A pool without a manifest
+>   gives a warning and is not checked; `pileup/pool_manifest.sh <pool>` writes one.
 > - Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
->   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB; give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
-> - Seeds at most 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more files:
->   `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
-> - 20 checks instead of 15 (`[qa] 20/20 checks passed`): the two record files, and the pileup per event against its target
->   distribution in each experiment (a correct job fails one of these with probability below 1e-5).
-> - The same seed gives other pileup per event in each run; the record files name the pool collisions each event got.
+>   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
+>   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
+> - Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
+>   files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
+> - 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target
+>   distribution in each experiment (a correct job fails one of these with probability below 1e-5), the mu plots, and
+>   `pileup_switch` (every chain ran with pileup, as asked).
+> - With more than one thread the same seed gives the same pileup values to other events in each run (the order of the
+>   simulated events decides); the record files name the pool collisions each event got.
 
 ## Sources
 

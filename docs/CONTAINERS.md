@@ -1,7 +1,7 @@
 # The Run 3 job image: x86_64 and ARM
 
-State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024, no pile-up)
-natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
+State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up exists and is
+off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
 Section 5 is the test to do on the first ARM host.
 
 | File | What it is | State |
@@ -93,6 +93,53 @@ Site knobs, added for hosts without a Frontier squid; they change the route to t
 - `ATLAS_FRONTIER_SERVER`: exported as `FRONTIER_SERVER` before `asetup`. The chain prints the route in force.
 - `CMS_SITE`: exports `SITECONFIG_PATH=config/site/<name>/siteconf`. CMSSW 14 reads the site configuration from
   `SITECONFIG_PATH`, and needs a `data-access` entry and a `storage.json` in it even when every input is a local file.
+
+### Pileup
+
+Off by default. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, `atlas/python/MultiDetPileup.py`.
+
+- **Switch.** `-e MULTIDET_PILEUP=1` turns it on, `0` (the default) off. The default is written once, in
+  `scripts/common.sh`; making pileup the default is the change of its `0` to `1`. Any other value stops the job at the start
+  with exit code 2.
+- **Pool.** Minimum-bias events simulated beforehand by `pileup/build_pool.sh` (one directory per pool job, or a directory of
+  them; `pileup/split_cms_pool.sh` rewrites the CMS files into files of 3 events). Not in the image: bind it,
+  `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`. With `/cvmfs` the chain binds `<dir>` into its own EL9 containers; the
+  self-contained image (`MULTIDET_NATIVE=1`) enters no inner container and binds nothing, so the `-v` is all it gets. Only
+  `A-Za-z0-9_./+=-` in the paths.
+- **Checked at the start** (entry point, `condor/job.sh`, `run_all.sh`: `check_pileup` in `scripts/common.sh`; exit code 2,
+  nothing runs): the switch is 0 or 1; with 1, the pool directory is readable and holds non-empty pool files of each
+  experiment that runs, `CMS_NTHREADS` is at most 64, and the pool limits below hold.
+- **Pool limits and reading** (defaults with pileup on): `MULTIDET_PILEUP_MIN_POOL=4000` (ATLAS events),
+  `CMS_PILEUP_MIN_POOL=1500` (CMS events), `CMS_PILEUP_MAX_FILE_EVENTS=5` (events per CMS file: the CMS mixer reads a
+  file's events together), `ATLAS_PILEUP_READ=thin:0.1:1` (each ATLAS sub-job reads a random tenth of the pool positions).
+  Values from `ocx-build/pool_reuse/pool_reuse.md` sections 4 and 8. They are read from the `pool_manifest.txt` that
+  `pileup/build_pool.sh` and `pileup/split_cms_pool.sh` write next to the pool files, without opening them; for a pool
+  without one, `pileup/pool_manifest.sh <pool>` writes it, and until then the limits are not checked (a warning). For a
+  test with a small pool: `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`;
+  `-e ATLAS_PILEUP_READ=seq` reads the ATLAS pool in sequence, as before. The four defaults come from one commit
+  ("Pileup on: default ATLAS thinned reading and pool limits ..."); `git revert` of it restores sequential reading and no
+  limits, and changes nothing for jobs without pileup.
+- **Memory.** About 14.5 GiB for a job of 8 cores (lxplus9110, 200 ttbar events, test pool: ATLAS digitisation 14.4 GiB
+  summed over its 4 worker processes, whole job 14.7 GiB; `ocx-build/pileup200/pileup200_results.md`; 14.2 GiB in a
+  rerun, `ocx-build/pileup200/rerun_merged.md`). `ATLAS_PILEUP_WORKERS=<n>` sets the number of digitisation worker
+  processes (default: `ATLAS_NTHREADS`, 4 in a job of 8 cores); each holds its own cache of pool events. Only 4 was
+  measured.
+- **Run time.** The whole job takes 1.7 to 1.8 times as long as without pileup (same node, lxplus9110, 200 ttbar events,
+  8 cores: 1.73 in `rerun_merged.md`, 1.84 in `pileup200_results.md`); the ATLAS digitisation and the CMS step 2 grow most.
+- **mu and reproducibility.** Each ATLAS event's mu is drawn from the MC23e profile with the job's seed; inside each of the
+  four beam-spot sub-jobs the values are handed to the events in an order drawn from the seed (the release hands them out
+  in rising mu). The last sub-job (34 % of the events) has a lower mean mu (about 48) than the other three (about 57):
+  that is the campaign profile. Which pool events and which mu an ATLAS event gets is fixed by the seed, the pool file
+  list, the number of events and the order of the events in the simulated HITS file; with more than one thread that order
+  follows thread timing, so a repeat gives the same values to other events (with 1 thread a repeat is identical). The CMS
+  chain with several streams is likewise not repeatable event by event. `atlas/pileup_record.root` and
+  `cms/step2_pileup_record.root` name the pool events each event got.
+- **Seeds and events.** Seeds from 1 (0 is refused: Pythia would seed from the clock and cmsRun refuses it), digits only,
+  no leading zero; with pileup at most 12,133,486 (CMS engine seeds stay below 900,000,000) and at least 4 events. Refused
+  before the generator, exit code 1.
+- **Checks.** `condor/job.sh` tells the QA the switch: a pileup job has 21 checks (the 15 of a job without pileup, the
+  pileup records and mu of each experiment, the mu plots, `pileup_switch`), and fails if a chain ran otherwise than the
+  switch says.
 
 ## 4. Tests on x86_64 (NERSC Perlmutter, 2026-11-29)
 

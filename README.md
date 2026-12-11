@@ -6,8 +6,8 @@ one Pythia 8 sample, simulated and reconstructed by both ATLAS and CMS, the same
 | Step | Software | Configuration |
 |---|---|---|
 | Generator | Pythia 8.317, HepMC3 3.3.1 (LCG_110) | 13.6 TeV cards in `config/pythia/` |
-| ATLAS | Athena 25.0.72 | MC23e, full Geant4 simulation, no pile-up, DAOD_PHYSLITE with constituent-level content |
-| CMS | CMSSW 14_0_21 | 2024 conditions, HLT menu 2024v14, no pile-up, NanoAOD with PF candidates, tracks and clusters |
+| ATLAS | Athena 25.0.72 | MC23e, full Geant4 simulation, pile-up off by default (`MULTIDET_PILEUP=1`: MC23e pile-up), DAOD_PHYSLITE with constituent-level content |
+| CMS | CMSSW 14_0_21 | 2024 conditions, HLT menu 2024v14, pile-up off by default (`MULTIDET_PILEUP=1`: 2024 pile-up), NanoAOD with PF candidates, tracks and clusters |
 
 Every release above is an official build of its experiment for both architectures, read from CVMFS.
 `config/versions.env` picks the builds of the host (`uname -m`); nothing is emulated on either.
