@@ -5,6 +5,21 @@
 # atlas/run_atlas.sh, cms/run_cms.sh, check_seed below) sources this file before it reads it, and none has a default of its
 # own; pileup/build_pool.sh sets 0 itself (a pool job never mixes). Making pileup the default is the change of this 0 to 1.
 export MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"
+# Defaults of a pileup job (MULTIDET_PILEUP=1 only; without pileup none of these is set or read). Not physics settings: which
+# pool is accepted and which of its events an ATLAS event reads (ocx-build/pool_reuse/pool_reuse.md sections 4 and 8).
+#   ATLAS_PILEUP_READ=thin:0.1:1        each ATLAS digitisation sub-job reads a random tenth of the pool positions
+#                                       (atlas/run_atlas.sh); ATLAS_PILEUP_READ=seq reads the pool in sequence, as before
+#   MULTIDET_PILEUP_MIN_POOL=4000       ATLAS pool events, at least
+#   CMS_PILEUP_MIN_POOL=1500            CMS pool events, at least
+#   CMS_PILEUP_MAX_FILE_EVENTS=5        CMS events per pool file, at most (pileup/split_cms_pool.sh makes files of 3)
+# The three limits are checked from the pool's pool_manifest.txt before anything runs (check_pool_floor below); the ATLAS
+# digitisation checks its floor again, also for a pool without a manifest. For a test with a small pool:
+# MULTIDET_PILEUP_MIN_POOL=0 CMS_PILEUP_MIN_POOL=0 CMS_PILEUP_MAX_FILE_EVENTS=0 (0: no check). These defaults are one commit
+# of their own; `git revert` of it gives sequential reading and no limits again.
+if [ "${MULTIDET_PILEUP}" = 1 ]; then
+  export ATLAS_PILEUP_READ="${ATLAS_PILEUP_READ:-thin:0.1:1}" MULTIDET_PILEUP_MIN_POOL="${MULTIDET_PILEUP_MIN_POOL:-4000}" \
+         CMS_PILEUP_MIN_POOL="${CMS_PILEUP_MIN_POOL:-1500}" CMS_PILEUP_MAX_FILE_EVENTS="${CMS_PILEUP_MAX_FILE_EVENTS:-5}"
+fi
 
 # MULTIDET_NATIVE=1 (set by the self-contained image, containers/run3/selfcontained): this userland IS the EL9 image, with
 # the releases at their /cvmfs paths, and no script enters a container: el9_exec below runs the chains here, and the two

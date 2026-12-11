@@ -1119,6 +1119,16 @@ class EntryPoint(unittest.TestCase):
                 self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/seed7 min 0"), (env, r.stdout, r.stderr))
             r, job = self.run_ep(T, env={"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool", "JOB_STEPS": "gen", "MULTIDET_SITE": ""})
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # the pool limits of a pileup job (defaults in scripts/common.sh), read from the pool's manifest: the test pool is
+            # refused at the start; the three escapes (-e NAME=0) let it run
+            with open(f"{T}/pool/pool_manifest.txt", "w") as f:
+                for j in ("seed100001", "seed100002"):
+                    for d, rel in (("atlas", "atlas/HITS.pool.root"), ("cms", "cms/step1_gensim.root")): f.write(f"{d} 250 1 {j}/{rel}\n")
+            on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool"}
+            r, job = self.run_ep(T, env=on)
+            self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr); self.assertIn("fewer than MULTIDET_PILEUP_MIN_POOL=4000", r.stdout)
+            r, job = self.run_ep(T, env=dict(on, MULTIDET_PILEUP_MIN_POOL="0", CMS_PILEUP_MIN_POOL="0", CMS_PILEUP_MAX_FILE_EVENTS="0"))
+            self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/seed7 min 0"), r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

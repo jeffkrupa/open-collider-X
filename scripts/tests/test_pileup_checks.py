@@ -12,6 +12,9 @@ import os, re, subprocess, sys, tempfile, unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 COMMON = os.path.join(REPO, "scripts", "common.sh")
+# the pool limits off (0: no check), as for a test with a small pool: the tests of other checks set them, so that they do not
+# depend on the limits' defaults of a pileup job (scripts/common.sh; class PileupDefaults)
+ESC = {"MULTIDET_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MAX_FILE_EVENTS": "0"}
 
 
 def sh(script, env=None):
@@ -81,7 +84,7 @@ class CheckPileup(unittest.TestCase):
 
     def test_pool_layouts(self):
         with tempfile.TemporaryDirectory() as T:
-            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}
+            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p, **ESC}
             self.assertEqual(sh("check_pileup t", on), (0, ""))
             self.assertEqual(sh("check_pileup t", dict(on, MULTIDET_PILEUP_POOL=f"{p}/seed100001")), (0, ""))   # one job directory
             self.assertEqual(sh("check_pileup t 'gen atlas cms'", dict(on, MULTIDET_PILEUP_POOL=p + "/")), (0, ""))
@@ -95,7 +98,7 @@ class CheckPileup(unittest.TestCase):
 
     def test_detectors_of_the_steps(self):
         with tempfile.TemporaryDirectory() as T:
-            a = pool(T, dets=("atlas",), name="a"); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": a}
+            a = pool(T, dets=("atlas",), name="a"); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": a, **ESC}
             rc, out = sh("check_pileup t", on); self.assertEqual(rc, 1); self.assertIn(f"no cms pool file in MULTIDET_PILEUP_POOL={a}", out)
             self.assertEqual(sh("check_pileup t 'gen atlas'", on), (0, ""))
             self.assertEqual(sh("check_pileup t gen", {"MULTIDET_PILEUP": "1"}), (0, ""))                    # no detector: no pool needed
@@ -117,7 +120,7 @@ class CheckPileup(unittest.TestCase):
 
     def test_bad_files(self):
         with tempfile.TemporaryDirectory() as T:
-            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}
+            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p, **ESC}
             touch(f"{p}/seed100002/cms/step1_gensim.root", b"")
             rc, out = sh("check_pileup t", on); self.assertEqual(rc, 1); self.assertIn(f"cms pool file {p}/seed100002/cms/step1_gensim.root is empty or cannot be read", out)
             self.assertEqual(sh("check_pileup t 'gen atlas'", on), (0, ""))
@@ -128,7 +131,7 @@ class CheckPileup(unittest.TestCase):
 
     def test_cms_threads(self):
         with tempfile.TemporaryDirectory() as T:
-            on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": pool(T)}
+            on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": pool(T), **ESC}
             self.assertEqual(sh("check_pileup t", dict(on, CMS_NTHREADS="64")), (0, ""))
             rc, out = sh("check_pileup t", dict(on, CMS_NTHREADS="65")); self.assertEqual(rc, 1); self.assertIn("CMS_NTHREADS=65: at most 64", out)
             rc, out = sh("check_pileup t", dict(on, CMS_NTHREADS="4x")); self.assertEqual(rc, 1); self.assertIn("CMS_NTHREADS='4x'", out)
@@ -152,7 +155,7 @@ class Floors(unittest.TestCase):
         self.c3 = pool(T, jobs=[f"seed100001_{k:05d}" for k in range(4)], dets=("cms",), name="c3")   # split: 4 CMS files at the top manifest
         for j in ("seed100001", "seed100002"): touch(f"{self.c3}/{j}/atlas/HITS.pool.root")
         manifest(self.c3, [("atlas", 250, f"seed10000{i}/atlas/HITS.pool.root") for i in (1, 2)] + [("cms", 3 if k < 3 else 1, f"seed100001_{k:05d}/cms/step1_gensim.root") for k in range(4)])
-        self.on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": self.p}
+        self.on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": self.p, **ESC}
     def tearDown(self): self.td.cleanup()
 
     def test_counts(self):
@@ -211,6 +214,40 @@ class Floors(unittest.TestCase):
         self.assertEqual(txt[2:4], ["atlas 100 3 a/atlas/HITS.pool.root", "atlas 107 1 b/atlas/HITS.pool.root"])
         self.assertIn("# total cms 22 events in 5 files, largest file 10", txt)
         self.assertEqual(sh(f"pool_counts {q} cms"), (0, "22 5 0 10")); self.assertEqual(sh(f"pool_counts {q} atlas"), (0, "207 2 0 107"))
+
+
+class PileupDefaults(unittest.TestCase):
+    """the defaults of a pileup job (scripts/common.sh): thinned ATLAS reading and the three pool limits, with pileup only"""
+    NAMES = ("ATLAS_PILEUP_READ", "MULTIDET_PILEUP_MIN_POOL", "CMS_PILEUP_MIN_POOL", "CMS_PILEUP_MAX_FILE_EVENTS")
+    SHOW = "bash -c 'echo \"$ATLAS_PILEUP_READ|$MULTIDET_PILEUP_MIN_POOL|$CMS_PILEUP_MIN_POOL|$CMS_PILEUP_MAX_FILE_EVENTS|${ATLAS_PILEUP_READ+set}\"'"
+
+    def test_values(self):
+        self.assertEqual(sh(self.SHOW, {"MULTIDET_PILEUP": "1"}), (0, "thin:0.1:1|4000|1500|5|set"))   # exported: a child sees them
+        for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": ""}):
+            self.assertEqual(sh(self.SHOW, env), (0, "||||"), env)                                      # without pileup: not set at all
+        self.assertEqual(sh(self.SHOW, dict(ESC, MULTIDET_PILEUP="1", ATLAS_PILEUP_READ="seq")), (0, "seq|0|0|0|set"))   # the escapes are kept
+        self.assertEqual(sh(self.SHOW, {"MULTIDET_PILEUP": "1", "ATLAS_PILEUP_READ": "shuffle", "CMS_PILEUP_MIN_POOL": "20000"}), (0, "shuffle|4000|20000|5|set"))
+
+    def test_test_pool_and_its_escapes(self):
+        """the 2 x 250-event test pool, with its manifests: refused by each limit in turn; accepted with the three escapes"""
+        with tempfile.TemporaryDirectory() as T:
+            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}
+            for j in ("seed100001", "seed100002"): manifest(f"{p}/{j}", [("atlas", 250, "atlas/HITS.pool.root"), ("cms", 250, "cms/step1_gensim.root")])
+            steps = ((on, "fewer than MULTIDET_PILEUP_MIN_POOL=4000"), (dict(on, MULTIDET_PILEUP_MIN_POOL="0"), "fewer than CMS_PILEUP_MIN_POOL=1500"),
+                     (dict(on, MULTIDET_PILEUP_MIN_POOL="0", CMS_PILEUP_MIN_POOL="0"), "more than CMS_PILEUP_MAX_FILE_EVENTS=5"))
+            for env, msg in steps:
+                rc, out = sh("check_pileup t", env); self.assertEqual(rc, 1, env); self.assertIn(msg, out)
+            self.assertEqual(sh("check_pileup t", dict(on, **ESC)), (0, ""))
+            self.assertEqual(sh("check_pileup t", {"MULTIDET_PILEUP": "0", "MULTIDET_PILEUP_POOL": p}), (0, ""))   # without pileup: nothing
+
+    def test_production_sized_pool_passes(self):
+        """4,000 ATLAS events, 1,500 CMS events in files of 3 (as pileup/split_cms_pool.sh writes them): accepted, no word"""
+        with tempfile.TemporaryDirectory() as T:
+            p = pool(T, jobs=[f"c_{k:05d}" for k in range(500)], dets=("cms",))
+            for j in ("a1", "a2"): touch(f"{p}/{j}/atlas/HITS.pool.root")
+            manifest(p, [("atlas", 2000, f"{j}/atlas/HITS.pool.root") for j in ("a1", "a2")] + [("cms", 3, f"c_{k:05d}/cms/step1_gensim.root") for k in range(500)])
+            self.assertEqual(sh("check_pileup t", {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}), (0, ""))
+            rc, out = sh("check_pileup t", {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p, "CMS_PILEUP_MAX_FILE_EVENTS": "2"}); self.assertEqual(rc, 1)
 
 
 if __name__ == "__main__":

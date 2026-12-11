@@ -93,8 +93,10 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 # Truth: of the signal event only (--digiSteeringConf StandardSignalOnlyTruth, as the release's MC23 pileup tests).
 # Ignored with ATLAS_STOP_AFTER=sim (no digitisation runs).
 MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_PILEUP_WORKERS:-}"
-# Reading knobs (NOT physics settings of the detector simulation; they change WHICH pool events an event gets). Both empty by
-# default, and then atlas_chain.sh is byte-identical to the one written before the knobs existed. Ignored without MULTIDET_PILEUP=1.
+# Reading knobs (NOT physics settings of the detector simulation; they change WHICH pool events an event gets). Ignored without
+# MULTIDET_PILEUP=1. With it, scripts/common.sh sets ATLAS_PILEUP_READ=thin:0.1:1 and MULTIDET_PILEUP_MIN_POOL=4000 unless they
+# are set; with ATLAS_PILEUP_READ=seq and MULTIDET_PILEUP_MIN_POOL=0 atlas_chain.sh is byte-identical to the one written before
+# the knobs existed.
 #   ATLAS_PILEUP_READ=<mode>        how a digitisation sub-job goes through the pool (atlas/python/MultiDetPileup.py parse_read):
 #                                   empty or seq: in list order from the job's start position (as before).
 #                                   thin:<keep>:<group>   read groups of <group> pool events and skip at random in between, so
