@@ -1,8 +1,9 @@
 # The Run 3 job image: x86_64 and ARM
 
 State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up exists and is
-off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
-Section 5 is the test to do on the first ARM host.
+off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. On ARM hardware (lxplus936, Neoverse-N1, 2026-12-10/11) the acceptance test of
+Section 5 passed and 200-event jobs ran without and with pileup, outside an image (results in the project's `ocx-build` area:
+`arm_native/`, `arm_offline/`, `arm_pileup/`).
 
 | File | What it is | State |
 |---|---|---|

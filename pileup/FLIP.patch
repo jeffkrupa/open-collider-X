@@ -48,13 +48,13 @@ rebuilt from prebuilt up (scripts/common.sh changes), not from the layers. Undo:
  # The Run 3 job image: x86_64 and ARM
  
 -State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up exists and is
--off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
+-off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. On ARM hardware (lxplus936, Neoverse-N1, 2026-12-10/11) the acceptance test of
 +State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up is on by
-+default and needs a pool, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
- Section 5 is the test to do on the first ARM host.
++default and needs a pool, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. On ARM hardware (lxplus936, Neoverse-N1, 2026-12-10/11) the acceptance test of
+ Section 5 passed and 200-event jobs ran without and with pileup, outside an image (results in the project's `ocx-build` area:
+ `arm_native/`, `arm_offline/`, `arm_pileup/`).
  
- | File | What it is | State |
-@@ -96,11 +96,12 @@
+@@ -97,11 +97,12 @@
  
  ### Pileup
  
@@ -82,16 +82,16 @@ rebuilt from prebuilt up (scripts/common.sh changes), not from the layers. Undo:
  
  - SELinux enforcing (`getenforce` prints `Enforcing`): add `--security-opt label=disable`; without it the bound directories
    cannot be written and the job stops at once with exit code 2. Do not use `:z` on the binds instead: it relabels host files.
-@@ -168,7 +168,7 @@
+@@ -170,7 +170,7 @@
  ## Limits and known issues (2026-12-11)
  
  - The image has never been built or run; all numbers come from the same chain outside it.
--- Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
-+- Pileup is on by default (`MULTIDET_PILEUP=1`; "Pileup" below). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
+-- Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment). Pileup jobs have run outside an image, on
++- Pileup is on by default (`MULTIDET_PILEUP=1`; "Pileup" below). The image holds no pool; only a test pool exists (2 x 250 events per experiment). Pileup jobs have run outside an image, on
+   x86_64 and on aarch64 (200 events each [D, I]); none in an image.
  - With pileup the job needed 14.2 to 14.7 GiB at 8 cores [D]; it never ran under a memory limit near that.
  - Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since commit "scripts/common.sh: check_seed refuses seed 0, which never worked"); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
- - The same seed gives the same generated events: give every job its own seed.
-@@ -187,31 +187,29 @@
+@@ -190,32 +190,30 @@
     looks wrong, run it again with `-e KEEP_LOGS=1`);
  4. for exit codes 100 and above, the same from `/data/scratch/multidet_<process>_seed<seed>_*/keep/`. For exit code 2, `job.log` is enough.
  
@@ -113,7 +113,8 @@ rebuilt from prebuilt up (scripts/common.sh changes), not from the layers. Undo:
 ->   <pool>` writes one.
 -> - Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
 ->   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
-->   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
+->   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64 (lxplus936) [I]: 1.75 times
+->   longer than without pileup, 14.6 GiB.
 -> - Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
 ->   files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
 -> - 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target
@@ -134,7 +135,8 @@ rebuilt from prebuilt up (scripts/common.sh changes), not from the layers. Undo:
 +  <pool>` writes one.
 +- Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
 +  8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
-+  default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
++  default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64 (lxplus936) [I]: 1.75 times
++  longer than without pileup, 14.6 GiB.
 +- Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
 +  files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
 +- 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target

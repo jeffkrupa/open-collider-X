@@ -141,7 +141,9 @@ and simulate), `cms.2_digiraw` (digitisation), `cms.3_reco`, `cms.4_nano`.
 | largest single process | 4.6 GiB | 4.6 GiB |
 | AOD / DAOD_PHYSLITE / NanoAOD, kB per event | 131 / 81 / 35 | 131 / 81 / 35 |
 
-No pileup run on aarch64. Disk: scratch held at most 1.1 GB in 2,500 files [B]. Only the built image can give, per
+Pileup on aarch64 (lxplus936, 8 cores, test pool, sequential reading) [I]: 200 events in 152.6 min (1.75 times the no-pileup job;
+1.45 times the x86_64 pileup job D), ATLAS 3_reco 73.2 min, CMS 2_digiraw 22.6 min, peak memory 14.6 GiB whole job, inside a
+16.98 GiB limit. Disk: scratch held at most 1.1 GB in 2,500 files [B]. Only the built image can give, per
 architecture: archive size `PLACEHOLDER` GB; disk used by `docker load` `PLACEHOLDER` GB; `docker load` time `PLACEHOLDER` min;
 start-up inside the image (`startup_s` of each step, container start to first event) `PLACEHOLDER`; this job in the image on a
 named machine `PLACEHOLDER`; whole-job memory in the image `PLACEHOLDER`; keep=aod output per event `PLACEHOLDER`.
@@ -168,7 +170,8 @@ named machine `PLACEHOLDER`; whole-job memory in the image `PLACEHOLDER`; keep=a
 ## Limits and known issues (2026-12-11)
 
 - The image has never been built or run; all numbers come from the same chain outside it.
-- Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
+- Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment). Pileup jobs have run outside an image, on
+  x86_64 and on aarch64 (200 events each [D, I]); none in an image.
 - With pileup the job needed 14.2 to 14.7 GiB at 8 cores [D]; it never ran under a memory limit near that.
 - Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since commit "scripts/common.sh: check_seed refuses seed 0, which never worked"); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
 - The same seed gives the same generated events: give every job its own seed.
@@ -204,7 +207,8 @@ Send to `<contact>`:
 >   <pool>` writes one.
 > - Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
 >   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
->   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
+>   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64 (lxplus936) [I]: 1.75 times
+>   longer than without pileup, 14.6 GiB.
 > - Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
 >   files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
 > - 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target
@@ -232,6 +236,8 @@ Send to `<contact>`:
 - [F] `<results>/arm_native/arm_native_results.md` and `n200/timing.json`: lxplus936, commit 811f03e.
 - [G] run `ttbar_aod` (5 events) in `<results>/arm_offline/runs_small_files.tar.zst`.
 - [H] `<results>/arm_offline/rule_change.md`: 40.42 and 34.63 GB.
+- [I] `<results>/arm_pileup/arm_pileup_results.md` and `pu200seq/timing.json`: lxplus936, commit d98bdbe, test pool of 2 x 250
+  events made on x86_64, `ATLAS_PILEUP_READ=seq`; the no-pileup ratio uses the ARM 200-event job of the acceptance test.
 
 Where sources disagree: E and F took 5,200 and 5,048 s by `timing.json` (inside the job) and 5,227 and 5,076 s by their
 launcher (around it); the tables use the first. The peak memory of a job without pileup is 10.7 GiB in B and 7.3 GiB in C,
