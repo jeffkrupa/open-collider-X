@@ -66,7 +66,7 @@ SOURCE_IDS=""   # appended to the --customise_commands of step 1
 [ -z "${CMS_FIRST_EVENT}" ] || SOURCE_IDS="${SOURCE_IDS}; process.source.firstEvent = cms.untracked.uint32(${CMS_FIRST_EVENT})"
 STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing in it is expanded here); the EXIT trap copies the results
 [ "${CMS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[cms] CMS_STOP_AFTER=sim: no DIGI, RECO, NANO"; echo "[cms] done: $(date)"; ls -la *.root; exit 0'
-# Pileup switch (the same two variables as atlas/run_atlas.sh). MULTIDET_PILEUP=0 (the default for now): no pileup, and
+# Pileup switch (the same two variables as atlas/run_atlas.sh). MULTIDET_PILEUP=0 (the default, set in scripts/common.sh): no pileup, and
 # cms_chain.sh, cmd.* and the step configurations are byte-identical to the ones written before the switch existed.
 # MULTIDET_PILEUP=1: step 2 overlays simulated minimum-bias events on every event (classical mixing of GEN-SIM hits, no
 # premixing), scenario CMS_PILEUP_SCENARIO: the official 2024 profile (table mean 44.9; crossings -12..+3 at 25 ns, Poisson).
@@ -95,7 +95,7 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 #     PileupSummaryInfos_addPileupInfo (per crossing: number of collisions, true mean, z, and run:lumi:event of every pool
 #     event). With more than one stream the seeds alone do not fix which pool events an event gets (events reach the
 #     streams in scheduling order); this file does. condor/job.sh delivers it at every keep level.
-MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; CMS_PILEUP_SCENARIO="${CMS_PILEUP_SCENARIO:-2024_25ns_RunIII2024Summer24_PoissonOOTPU}"
+CMS_PILEUP_SCENARIO="${CMS_PILEUP_SCENARIO:-2024_25ns_RunIII2024Summer24_PoissonOOTPU}"
 case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[cms] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
 PILEUP_STEP2="--pileup NoPileUp"; SEED_OFFSET=""; POOL_DIR=""   # SEED_OFFSET: one python statement, empty without pileup
 if [ "${MULTIDET_PILEUP}" = 1 ]; then

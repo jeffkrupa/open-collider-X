@@ -100,7 +100,7 @@ for exp in atlas cms; do
   # MULTIDET_PILEUP=1: the record of the pool events given to every event (ATLAS pileup_record.root, atlas/pileup_record.py; CMS
   # step2_pileup_record.root, cms/run_cms.sh), every keep level. A chain that ran with pileup and left no record fails the job.
   rec=pileup_record.root; stop="${ATLAS_STOP_AFTER:-}"; [ "${exp}" = cms ] && { rec=step2_pileup_record.root; stop="${CMS_STOP_AFTER:-}"; }
-  cp -f "${OUT}/${exp}/${rec}" "${KEEPDIR}/${exp}/" 2>/dev/null || [ "${MULTIDET_PILEUP:-0}" != 1 ] || [ "${stop}" = sim ] || [[ " ${JOB_STEPS:-gen atlas cms} " != *" ${exp} "* ]] \
+  cp -f "${OUT}/${exp}/${rec}" "${KEEPDIR}/${exp}/" 2>/dev/null || [ "${MULTIDET_PILEUP}" != 1 ] || [ "${stop}" = sim ] || [[ " ${JOB_STEPS:-gen atlas cms} " != *" ${exp} "* ]] \
     || { echo "[job] MULTIDET_PILEUP=1: no ${exp}/${rec}, the record of the pileup of this job"; [ "${rc}" = 0 ] && rc=1; LOGS=1; }
   [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${OUT}/${exp}"/prmon.summary.*.json "${OUT}/${exp}"/prmon.full.* "${KEEPDIR}/${exp}/" 2>/dev/null
   if [ "${KEEP}" = aod ]; then

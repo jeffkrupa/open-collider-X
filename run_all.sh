@@ -29,7 +29,7 @@ ECM="$(awk -F= '/^[[:space:]]*Beams:eCM/ {v = $2; sub(/!.*/, "", v); print v + 0
 [ "${ECM}" = 13600 ] || { echo "[run_all] ${PROC}: Beams:eCM = ${ECM:-not set}; this repository runs 13.6 TeV (Run 3) cards only"; exit 1; }
 for s in ${STEPS}; do case "${s}" in gen|atlas|cms) ;; *) echo "[run_all] unknown step '${s}' (gen, atlas, cms)"; exit 1;; esac; done
 # MULTIDET_PILEUP=1: the ATLAS chain refuses fewer than 4 events (scripts/common.sh); refused here, before the generator runs
-[ "${MULTIDET_PILEUP:-0}" != 1 ] || [[ " ${STEPS} " != *" atlas "* ]] || [ "${ATLAS_STOP_AFTER:-}" = sim ] || check_pileup_nevents run_all "${NEV}" || exit 1
+[ "${MULTIDET_PILEUP}" != 1 ] || [[ " ${STEPS} " != *" atlas "* ]] || [ "${ATLAS_STOP_AFTER:-}" = sim ] || check_pileup_nevents run_all "${NEV}" || exit 1
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 echo "[run_all] process=${PROC} seed=${SEED} nevents=${NEV} arch=$(uname -m) steps='${STEPS}'"
 echo "[run_all] output: ${OUT}"

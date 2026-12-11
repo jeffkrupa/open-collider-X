@@ -22,7 +22,7 @@ ATLAS_GEOMETRY="${ATLAS_GEOMETRY:-ATLAS-R3S-2021-03-02-00}"
 ATLAS_CONDITIONS="${ATLAS_CONDITIONS:-OFLCOND-MC23-SDR-RUN3-11-02}"
 ATLAS_SIMULATOR="${ATLAS_SIMULATOR:-FullG4MT_QS}"
 ATLAS_SIM_PREINCLUDE="${ATLAS_SIM_PREINCLUDE:-Campaigns.MC23eSimulationMultipleIoV}"
-ATLAS_RECO_PREINCLUDE="${ATLAS_RECO_PREINCLUDE:-$([ "${MULTIDET_PILEUP:-0}" = 1 ] && [ "${ATLAS_STOP_AFTER:-}" != sim ] && echo Campaigns.MC23e || echo Campaigns.MC23eNoPileUp)}"   # MULTIDET_PILEUP: below
+ATLAS_RECO_PREINCLUDE="${ATLAS_RECO_PREINCLUDE:-$([ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER:-}" != sim ] && echo Campaigns.MC23e || echo Campaigns.MC23eNoPileUp)}"   # MULTIDET_PILEUP: below
 ATLAS_ECM_GEV="${ATLAS_ECM_GEV:-13600}"
 ATLAS_NTHREADS="${ATLAS_NTHREADS:-4}"   # AthenaMT for Sim_tf/Reco_tf; output is identical to 1 thread (verified), sim wall time 2.4x faster
 ATLAS_GEN_JOBCONFIG="${ATLAS_GEN_JOBCONFIG:-999002}"         # atlas/jobconfig/<DSID>: 999002 Pythia processes, 999003 particle gun (run_all.sh picks it for gun_* cards)
@@ -62,7 +62,7 @@ SIM_PACKING=""   # text added to the Sim_tf line of atlas_chain.sh
 GEN_FIRST_EVENT=""; [ -z "${ATLAS_FIRST_EVENT}" ] || GEN_FIRST_EVENT=" --firstEvent=${ATLAS_FIRST_EVENT}"
 STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'..': nothing in it is expanded here)
 [ "${ATLAS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[atlas] ATLAS_STOP_AFTER=sim: no Reco_tf, no Derivation_tf"; echo "[atlas] done: $(date)"; ls -la *.pool.root; exit 0'
-# Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default): no pileup; atlas_chain.sh and cmd.* are then
+# Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default, set in scripts/common.sh): no pileup; atlas_chain.sh and cmd.* are then
 # byte-identical to those written before the switch existed. MULTIDET_PILEUP=1: the digitisation step of Reco_tf.py overlays
 # minimum-bias events mixed directly from simulated HITS, with the release's MC23e settings (preset Campaigns.MC23e: the 2024
 # pileup profile, mean mu 54.07 and sd 15.15; 39 bunch crossings from -800 to +150 ns):
@@ -87,7 +87,7 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 #                               sets the number of digitisation processes; the reconstruction keeps ATLAS_NTHREADS threads.
 # Truth: of the signal event only (--digiSteeringConf StandardSignalOnlyTruth, as the release's MC23 pileup tests).
 # Ignored with ATLAS_STOP_AFTER=sim (no digitisation runs).
-MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_PILEUP_WORKERS:-}"
+MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_PILEUP_WORKERS:-}"
 # Reading knobs (NOT physics settings of the detector simulation; they change WHICH pool events an event gets). Both empty by
 # default, and then atlas_chain.sh is byte-identical to the one written before the knobs existed. Ignored without MULTIDET_PILEUP=1.
 #   ATLAS_PILEUP_READ=<mode>        how a digitisation sub-job goes through the pool (atlas/python/MultiDetPileup.py parse_read):

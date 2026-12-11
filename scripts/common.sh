@@ -1,5 +1,11 @@
 # Shared shell helpers, sourced by every run script.
 
+# The pileup switch: its default is set here and nowhere else. MULTIDET_PILEUP=0: no pileup; 1: pileup (atlas/run_atlas.sh,
+# cms/run_cms.sh); unset or empty: the value below. Every script that reads the switch (run_all.sh, condor/job.sh,
+# atlas/run_atlas.sh, cms/run_cms.sh, check_seed below) sources this file before it reads it, and none has a default of its
+# own; pileup/build_pool.sh sets 0 itself (a pool job never mixes). Making pileup the default is the change of this 0 to 1.
+export MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"
+
 # MULTIDET_NATIVE=1 (set by the self-contained image, containers/run3/selfcontained): this userland IS the EL9 image, with
 # the releases at their /cvmfs paths, and no script enters a container: el9_exec below runs the chains here, and the two
 # flags make gen/run_gen.sh, scripts/qa.sh and scripts/compare_seeds.sh run here whatever /etc/os-release says.
@@ -26,7 +32,7 @@ mkdirp() {
 PILEUP_SEED_MAX=$(( (900000000 - 123456789 - 63) / 64 ))   # 12,133,486
 check_seed() {
   case "$2" in ''|*[!0-9]*|0?*) echo "[$1] seed '$2': digits only, no leading zero"; return 1;; esac
-  [ "${MULTIDET_PILEUP:-0}" = 1 ] || [ "${CMS_SIM_SEED_OFFSET:-}" = 1 ] || return 0
+  [ "${MULTIDET_PILEUP}" = 1 ] || [ "${CMS_SIM_SEED_OFFSET:-}" = 1 ] || return 0
   [ "${#2}" -le "${#PILEUP_SEED_MAX}" ] && [ "$2" -le "${PILEUP_SEED_MAX}" ] && return 0
   echo "[$1] seed $2: at most ${PILEUP_SEED_MAX} with MULTIDET_PILEUP=1 (or CMS_SIM_SEED_OFFSET=1): above it CMS random-engine seeds pass 900,000,000 and wrap; one bound for both detectors"; return 1
 }
