@@ -13,8 +13,12 @@ Control/PileUpComps/src/{PileUpEventLoopMgr,BkgStreamsCache,ArrayBM}.cxx, Contro
   1. Start position in the pool. LowPtMinBiasEventSelector starts at the first event of the file list in every job, and in
      every sub-job of --splitConfig. Set here: SkipEvents = pool_start(seed, step, events in the pool), see below.
   2. Stream PileUpCollXingStream (number of collisions in each bunch crossing; which background store takes the next pool
-     event). It is reseeded for every event from (event number, run number, offset 340), and the signal events are numbered
-     1..N in run 470000 in every job. Set here: offset = 340 + seed.
+     event). It is reseeded from (event number, run number, offset 340) when the algorithms of an event start, which is
+     AFTER the pileup of that event was drawn (PileUpEventLoopMgr::nextEvent): event k is drawn from the state left by
+     event k-1, the first event of a process from the start-up seed, which is the offset entry alone. The signal events
+     are numbered 1..N in run 470000 in every job, and the four sub-jobs of --splitConfig are four processes. Set here:
+     offset = 340 + 4 * seed + sub-job, another one for every sub-job of every job. (It was 340 + seed: the first events
+     of the four sub-jobs of a job then had the same numbers of collisions in every crossing.)
   3. Position of the signal crossing in the bunch train (service ArrayBM). Seed 0 (the default) = stream BEAMINT from
      (event number, run number); set here: Seed = seed, the service's own (seed, run, event) generator.
 
@@ -73,7 +77,7 @@ def setup(flags, cfg, seed, serial_equals_mp=True):
     rng = cfg.getService("AtDSFMTGenSvc")
     seeds = [s for s in rng.Seeds if s.split()[0] != STREAM]
     if len(seeds) == len(rng.Seeds): raise RuntimeError(f"MultiDetPileup.setup: no {STREAM} entry in AtDSFMTGenSvc.Seeds = {list(rng.Seeds)}")
-    offset = (BASE_OFFSET + seed) % 2**32
+    offset = (BASE_OFFSET + 4 * seed + step) % 2**32   # step 0..3: one offset per sub-job of a job, none shared between jobs
     rng.Seeds = seeds + [f"{STREAM} OFFSET {offset} 123 345"]
 
     cfg.getService("ArrayBM").Seed = seed
