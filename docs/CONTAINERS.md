@@ -70,13 +70,18 @@ of Section 1 itself with the image's apptainer.
 `<run>` needs `/cvmfs` bound, a writable `/scratch`, and a container that allows unprivileged user namespaces
 (rootless podman does; docker needs a seccomp profile that allows them, or `--privileged`).
 
+`keep` and `hepmc` are written with their names, in either order, or as the values alone in this order (`aod 1` is
+`keep=aod hepmc=1`). The entry point stops at its start, with a message and exit code 2, at: another word in their
+place, a seventh argument, a final directory that is a relative path or cannot be created and written (an xrootd
+destination is not tried), a scratch directory that cannot be written.
+
 Before the job starts, the entry point checks that the pins' paths for this host exist under `/cvmfs` and that
 apptainer can enter the EL9 image, and exits 2 with the reason if not.
 
 | Variable | Meaning |
 |---|---|
 | `MULTIDET_SITE` | `config/site/<name>/site.env`; `cdn` sends ATLAS and CMS conditions through the openhtc.io CDN |
-| `SCRATCH_BASE` | Where the job works (default `/scratch`) |
+| `SCRATCH_BASE` | Where the job works (default `/scratch`; exit code 2 if it cannot be written, no other place is taken) |
 | `MULTIDET_CPUS` | Cores to use (default: the container's CPU quota, else `nproc`); 8 or more runs ATLAS and CMS concurrently |
 | `JOB_STEPS` | Steps to run, e.g. `gen`; default generator, ATLAS and CMS |
 | `KEEP_LOGS=1` | Also deliver the step logs |
@@ -234,3 +239,38 @@ output storage. A CVMFS-free image (the releases copied into the image with `cvm
    step 2, which keep the CMSSW defaults in every seed. This is as in `multidetector-dataset` at the imported commit
    and is not changed here; whether to seed them (as commit 39d3067 did for the Run 2 chain) is a physics decision.
 5. This repository has no remote; nothing is pushed.
+
+## 7. The self-contained image (no `/cvmfs`, no network)
+
+State on 2026-12-11: the tools exist and are tested on toy images; **the image itself has not been built yet**.
+
+The image holds the releases as plain directories at their `/cvmfs` paths, the conditions as local files, and the
+prebuilt generator and CMSSW work area. Its tag is `multidet-run3:<commit, 7>-sc-<arch>` (`amd64` or `arm64`). The
+interface is that of Section 3; nothing is bound but the two directories the job writes:
+
+    docker run --rm --network none -v <out>:/out -v <scratch>:/scratch multidet-run3:<tag> \
+        ttbar_13p6TeV 150001 5 /out/ttbar_13p6TeV/seed150001 keep=std hepmc=1
+
+No extra privilege, no user namespaces, no apptainer. On a host where SELinux is enforcing (`getenforce`; lxplus is
+one) the run needs one more option, which podman and docker both have, or the two bound directories cannot be
+written and the entry point stops with exit code 2:
+
+    podman run --rm --network none --security-opt label=disable -v <out>:/out -v <scratch>:/scratch multidet-run3:<tag> ...
+
+`zstd -dc <archive> | docker load` gives the image the name `multidet-run3:<tag>`. In podman the same archive
+loads as `docker.io/library/multidet-run3:<tag>`, which `podman run multidet-run3:<tag>` finds.
+
+| File (`containers/run3/selfcontained/`) | What it is |
+|---|---|
+| `trace.sh`, `mklist.py` | Trace a job, and make from the traces the lists of what to copy from CVMFS |
+| `conditions.sh` | The conditions as local files (a verified set with `SHA256SUMS`) |
+| `build.sh` | Builds the image on one node from the lists and the conditions set; `--help`, `--dry-run` |
+| `check.sh` | Is a job that ran in the image missing a file, downloading, or connecting? |
+| `accept.sh` | The acceptance steps A1 to A6 for a built image; exit code 0 only if all pass |
+| `tests/test_selfcontained.py` | Tests of the above on fake trees and with a podman that runs nothing |
+
+Building (x86_64): `build.sh --dry-run -l <lists> -c <conditions set>` prints every command and the free space the
+build needs (lines `space:`; about 65 GB for the present lists, 70 GB with the archive on the same disk). The lists,
+the conditions set and the work directory must be on a disk of the build node. Stage images are named after what
+they were made from, so a build after a change of the lists, the conditions or the commit does not reuse an old
+stage, and a build that stopped is continued by running the same command again.
