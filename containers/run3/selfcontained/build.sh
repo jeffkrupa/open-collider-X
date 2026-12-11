@@ -32,6 +32,10 @@
 # (`podman run --rm --network none --security-opt label=disable -v <out>:/out -v <scratch>:/scratch multidet-run3:<tag> ...`).
 # On a host without SELinux it is not needed and changes nothing. Do not use `:z` on a bind instead: it relabels the host's
 # directory, which must never happen to /cvmfs.
+# /cvmfs is bound `:ro,rslave`. autofs unmounts a repository that is idle for a minute; without rslave a repository that is not
+# mounted at the moment the container starts answers "Operation not permitted" in it and is never mounted. Before the first
+# stage the build checks on the host that every repository the lists name mounts, and before the first layer that each is
+# visible in a container (exit 4 if not), so that a missing repository does not stop a layer at its end.
 #
 # Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
 # and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage and in `prebuilt` (the
@@ -108,6 +112,18 @@ if [ "${FREE}" -lt "${NEED}" ]; then
   [ "${DRY}" = 1 ] && say "(dry run: a real run would stop here)" || exit 3
 else say "free in ${GRAPH}: $((FREE / 1000000000)) GB: enough"; fi
 
+# ---- the repositories the lists name must mount (exit 4), before anything is imported or copied --------------------------
+REPOS=(); while IFS= read -r r; do REPOS+=("$r"); done < <(
+  { for l in "${LAYERS[@]}"; do [ ! -f "${LISTS}/${l}.list" ] || cat "${LISTS}/${l}.list"; done
+    awk -F'\t' '!/^#/ {print $2}' "${LISTS}/dirs_whole.txt" "${LISTS}/dirs_siblings.txt" 2>/dev/null || true; } | awk -F/ '$2 == "cvmfs" && $3 != "" {print $3}' | sort -u)
+say "repositories named in the lists: ${REPOS[*]:-none}"
+if has_stage prebuilt || has_stage layers; then
+  if [ "${DRY}" = 1 ]; then say "(dry run: a real run checks here that each of them mounts under ${CVMFS}, and stops with exit code 4 if one does not)"
+  else for r in ${REPOS[@]+"${REPOS[@]}"}; do
+    ls -d "${CVMFS}/${r}/." >/dev/null 2>&1 || { say "repository ${r} does not mount: ${CVMFS}/${r} is not there (cvmfs_config probe ${r}). Nothing was imported or copied."; exit 4; }
+  done; say "each of them is mounted under ${CVMFS}"; fi
+fi
+
 # ---- the scripts that run in the containers ---------------------------------------------------------------------------
 layer_script() { cat <<'EOS'
 #!/bin/bash
@@ -116,6 +132,13 @@ layer_script() { cat <<'EOS'
 set -euo pipefail
 L="$1"; LISTS="${LAYER_LISTS:-/lists}"; SRC="${LAYER_SRC:-/cvmfs-src}"; DST="${LAYER_DST:-/cvmfs}"; TMP="${LAYER_TMP:-/tmp}"
 mkdir -p "$DST"
+# every repository this layer reads must be visible before anything is copied: one that is not (autofs did not mount it, or the
+# bind has no rslave) would fail the pass only at its end, after everything else of the layer was copied
+{ [ ! -s "$LISTS/${L}.list" ] || cat "$LISTS/${L}.list"; awk -F'\t' -v l="$L" '!/^#/ && $1==l {print $2}' "$LISTS/dirs_whole.txt" "$LISTS/dirs_siblings.txt"; } \
+  | awk -F/ '$2 == "cvmfs" && $3 != "" {print $3}' | sort -u > "$TMP/repos.txt"
+while IFS= read -r r; do
+  ls -d "$SRC/$r/." >/dev/null 2>&1 || { echo "layer ${L}: repository $r is not visible under $SRC (not mounted?): nothing copied"; exit 4; }
+done < "$TMP/repos.txt"
 # excludes.txt: one file or directory per line (`#` lines are comments). Each is a whole path component: the pattern is
 # anchored and stands for the path itself and everything below it, so .../cuda does not take .../cuda-compatible-runtime.
 EX=(); if grep -q '^/cvmfs/' "$LISTS/excludes.txt" 2>/dev/null; then
@@ -134,6 +157,16 @@ if [ -s "$TMP/sib.txt" ]; then
   while IFS= read -r d; do echo "$d"; ( cd "$SRC" && find "$d" -maxdepth 1 ! -type d ); done < "$TMP/sib.txt" | put --no-recursion
 fi
 echo "layer ${L} done: $(du -sb "$DST" 2>/dev/null | cut -f1) bytes under $DST"
+EOS
+}
+repos_script() { cat <<'EOS'
+#!/bin/bash
+# runs in a container before the first layer is copied: is every repository that the lists name visible through the bind?
+rc=0
+for r in "$@"; do
+  if ls -d "/cvmfs-src/$r/." >/dev/null 2>&1; then echo "repository $r: visible in the container"; else echo "repository $r: NOT visible in the container under /cvmfs-src"; rc=4; fi
+done
+exit $rc
 EOS
 }
 prebuilt_script() { cat <<'EOS'
@@ -188,20 +221,24 @@ if has_stage prebuilt; then
   else
     prepare_src; emit_script prebuilt.sh prebuilt_script
     doit "${PODMAN} rm -f ocx-prebuilt >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-prebuilt ${RUNOPTS} -v ${CVMFS}:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
+    doit "${PODMAN} run --name ocx-prebuilt ${RUNOPTS} -v ${CVMFS}:/cvmfs:ro,rslave -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
     doit "${PODMAN} commit --format docker --message 'prebuilt gen_hepmc and CMSSW work area' ocx-prebuilt ${PRE_TAG} && ${PODMAN} rm ocx-prebuilt"
   fi
 fi
 
 PREV="${PRE_TAG}"
 if has_stage layers; then
-  emit_script layer.sh layer_script
+  emit_script layer.sh layer_script; emit_script repos.sh repos_script
+  REPOS_SEEN=0
   for l in "${LAYERS[@]}"; do
     t="${NAME}-stage:${l}-${ARCH}"
     say "stage layers: ${l} -> ${t}"
     if tag_exists "${t}"; then say "skip: ${t} exists"; PREV="${t}"; continue; fi
+    if [ "${REPOS_SEEN}" = 0 ] && [ ${#REPOS[@]} -gt 0 ]; then   # once, before the first layer that is copied
+      doit "${PODMAN} run --rm ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro,rslave -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/repos.sh ${REPOS[*]}"; REPOS_SEEN=1
+    fi
     doit "${PODMAN} rm -f ocx-layer >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-layer ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
+    doit "${PODMAN} run --name ocx-layer ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro,rslave -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
     doit "${PODMAN} commit --format docker --message 'software layer ${l}' ocx-layer ${t} && ${PODMAN} rm ocx-layer"
     PREV="${t}"
   done

@@ -10,7 +10,11 @@ import gzip, importlib.util, io, json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SC = os.path.dirname(HERE)
-spec = importlib.util.spec_from_file_location("mklist", os.path.join(SC, "mklist.py"))
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(SC)))
+# To see a test fail on an earlier state of a script: a copy of that state beside the script, named in the environment
+# (build.sh finds the repository from its own place, so the copy must lie in this directory).
+BUILD_SH = os.environ.get("OCX_TEST_BUILD_SH", os.path.join(SC, "build.sh"))
+spec =importlib.util.spec_from_file_location("mklist", os.path.join(SC, "mklist.py"))
 mk = importlib.util.module_from_spec(spec); spec.loader.exec_module(mk)
 ENOENT = "-1 ENOENT (No such file or directory)"
 
@@ -472,7 +476,7 @@ class LayerScript(unittest.TestCase):
             wr(f"{lists}/dirs_whole.txt", "# layer\tdir\n" "L\t/cvmfs/r/whole\tr\n" "M\t/cvmfs/r/other\tr\n")
             wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\n" "L\t/cvmfs/r/sib\tr\n")
             wr(f"{lists}/excludes.txt", "# NVIDIA\n/cvmfs/r/whole/cuda\n")
-            script = subprocess.run(["bash", os.path.join(SC, "build.sh"), "--print-layer-script"], capture_output=True, text=True, check=True).stdout
+            script = subprocess.run(["bash", BUILD_SH, "--print-layer-script"], capture_output=True, text=True, check=True).stdout
             self.assertIn("set -euo pipefail", script)
             r = subprocess.run(["bash", "-s", "L"], input=script, capture_output=True, text=True,
                                env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=dst, LAYER_TMP=f"{T}/tmp"))
@@ -483,18 +487,22 @@ class LayerScript(unittest.TestCase):
             self.assertEqual(got, {"r", "r/keep", "r/keep/a", "r/keep/link", "r/dironly", "r/whole", "r/whole/sub", "r/whole/sub/f",
                                    "r/whole/cuda-x", "r/whole/cuda-x/small", "r/sib", "r/sib/f1", "r/sib/f2"})
             self.assertTrue(os.path.islink(f"{dst}/r/keep/link"))
+            # (review B1) a repository of this layer that is not visible: exit 4 before anything is copied, not tar's exit 2 after the rest
+            wr(f"{lists}/N.list", "/cvmfs/r/keep/a\n/cvmfs/notmounted.test/x\n")
+            r = subprocess.run(["bash", "-s", "N"], input=script, capture_output=True, text=True,
+                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=f"{T}/dst2", LAYER_TMP=f"{T}/tmp"))
+            self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+            self.assertIn("repository notmounted.test is not visible", r.stdout)
+            self.assertEqual(os.listdir(f"{T}/dst2"), [])
 
 
-REPO = os.path.dirname(os.path.dirname(os.path.dirname(SC)))
-# To see a test fail on an earlier state of a script: a copy of that state beside the script, named in the environment
-# (build.sh finds the repository from its own place, so the copy must lie in this directory).
-BUILD_SH = os.environ.get("OCX_TEST_BUILD_SH", os.path.join(SC, "build.sh"))
 FAKE_PODMAN = r"""#!/bin/bash
-# a podman that runs nothing: `image exists` answers from the file $SHIM_IMAGES (one tag per line), every call is logged
+# a podman that runs nothing: every call is logged, the "images" are the lines of the file $SHIM_IMAGES
 echo "$*" >> "$SHIM_LOG"
 case "$1 $2" in
   "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
   "info --format") echo "$SHIM_STORE";;
+  "import "*) cat > /dev/null; echo "${@: -1}" >> "$SHIM_IMAGES";;
   *) exit 0;;
 esac
 """
@@ -524,15 +532,23 @@ class BuildSh(unittest.TestCase):
         wr(f"{T}/podman", FAKE_PODMAN); os.chmod(f"{T}/podman", 0o755); wr(f"{T}/images", "")
         return lists, cond
 
-    def dry(self, T, *args, lists=None, cond=None, env=None):
+    def build(self, T, *args, dry=False, lists=None, cond=None, env=None):
+        """build.sh with the fake podman. Not a dry run unless asked: the stages then run, and call the fake podman."""
         e = dict(os.environ, PODMAN=f"{T}/podman", SHIM_LOG=f"{T}/podman.log", SHIM_IMAGES=f"{T}/images", SHIM_STORE=f"{T}/store",
                  BUILD_TEST_ROOTFS=f"{T}/rootfs", BUILD_TEST_CVMFS=f"{T}/cvmfs", TMPDIR=T)
         e.update(env or {})
-        return subprocess.run(["bash", BUILD_SH, "--dry-run", "-l", lists or f"{T}/lists", "-c", cond or f"{T}/cond", "-w", f"{T}/w", *args],
+        mode = ["--dry-run"] if dry else ["-n", os.uname().nodename.split(".")[0]]
+        return subprocess.run(["bash", BUILD_SH, *mode, "-l", lists or f"{T}/lists", "-c", cond or f"{T}/cond", "-w", f"{T}/w", *args],
                               capture_output=True, text=True, env=e)
+
+    def dry(self, T, *args, **kw):
+        return self.build(T, *args, dry=True, **kw)
 
     def commands(self, r):
         return [l[2:] for l in r.stdout.splitlines() if l.startswith("+ ")]
+
+    def podman_calls(self, T):
+        return rd(f"{T}/podman.log").splitlines() if os.path.exists(f"{T}/podman.log") else []
 
     def test_every_container_of_the_build_runs_without_selinux_labels(self):
         """(review B2) SELinux enforcing: a bind from /tmp is unreadable in the container without --security-opt label=disable."""
@@ -546,6 +562,33 @@ class BuildSh(unittest.TestCase):
                 self.assertIn(" --security-opt label=disable ", c)
                 self.assertIn(" --network none ", c)
                 self.assertNotRegex(c, r":[a-z,]*\bz\b", c)          # never relabel a host directory
+
+    def test_cvmfs_bind_and_repositories(self):
+        """(review B1) /cvmfs is bound :ro,rslave (only then does autofs mount a repository on demand in the container). A
+        repository named in the lists that does not mount stops the build with exit code 4 before anything is imported or
+        run; before the first layer a container checks that every repository is visible through the bind."""
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T)
+            r = self.dry(T)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("# repositories named in the lists: a.test b.test\n", r.stdout)
+            cmds = self.commands(r)
+            binds = [w for c in cmds for w in c.split() if w.startswith(f"{T}/cvmfs:")]
+            self.assertEqual(len(binds), 4, cmds)                      # prebuilt, the check before the layers, two layers
+            self.assertEqual({b.split(":", 2)[2] for b in binds}, {"ro,rslave"})
+            runs = [c for c in cmds if " run " in c]
+            first_layer = min(i for i, c in enumerate(runs) if "/scripts/layer.sh" in c)
+            self.assertTrue(runs[first_layer - 1].endswith("bash /scripts/repos.sh a.test b.test"), runs)
+            # a real run (the fake podman): repository c.test is in the lists and not under the tree that stands for /cvmfs
+            wr(f"{T}/lists/l2.list", "/cvmfs/b.test/g\n/cvmfs/c.test/h\n")
+            r = self.build(T, "base", "layers")
+            self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+            self.assertIn("repository c.test does not mount", r.stdout)
+            self.assertFalse([c for c in self.podman_calls(T) if c.split()[0] in ("import", "run", "commit")], self.podman_calls(T))
+            os.makedirs(f"{T}/cvmfs/c.test")
+            r = self.build(T, "base", "layers")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue([c for c in self.podman_calls(T) if c.startswith("import ")])
 
 
 if __name__ == "__main__":
