@@ -4,9 +4,10 @@
 #   containers/run3/selfcontained/build.sh --dry-run -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #   containers/run3/selfcontained/build.sh -n lxplus988 -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #
-#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build needs about 65 GB
-#               free on the disk of that node that holds the podman store and podman's temporary directory (x86_64 lists; 70 GB
-#               with the archive on the same disk). The script computes the number from the lists, prints it (lines "space:")
+#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build needs about 73 GB
+#               free on the disk of that node that holds the podman store and podman's temporary directory (x86_64 lists with
+#               real sizes, 36.0 GB of content; 66 GB for the aarch64 lists, 30.2 GB; the archive on the same disk adds
+#               nothing to these). The script computes the number from the lists, prints it (lines "space:")
 #               and stops with exit code 3 if it is not free; --dry-run prints it too. So name the node and run it in tmux.
 #   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt,
 #               summary.txt). LISTDIR, CONDDIR and WORKDIR must be on a disk of this node, not on EOS or AFS: they are bound into
@@ -304,8 +305,12 @@ fi
 # nothing), plus a margin, must be free. That the factor 4 holds for a layer of 12.8 GB is assumed, not measured.
 # Sizes: base 2.0 GB (the rootfs, 1.97 GB; its import is counted twice, the stream and the layer: assumed), prebuilt 0.5 GB
 # (assumed), each layer its "layer GB" of summary.txt, final the conditions set (du, the set is on a local disk), the archive
-# of the save stage half of the image (assumed for zstd). Margin 8 GB: 3 for the directories whose size the lists do not know
-# (509 in the x86_64 lists), 5 for everything assumed here.
+# of the save stage half of the image (assumed for zstd). Margin 8 GB: 5 for everything assumed here, and 3 that were for the
+# directories whose size the lists did not know; those 3 are kept, not needed for that any more.
+# The "layer GB" must be real sizes: mklist.py counts a directory of unknown size as 0 (the first lists had 509 of them,
+# 65.8 GB in all, of which one calibration directory 57.7 GB). Lists with such directories stop a real run of the layers
+# (exit 2); a dry run names them. Make the lists with mklist.py --sizes (and its default --sibling-gb): then column
+# "unknown" of summary.txt is 0 in every row. An upper bound in a row (a catalog that covers several platforms) is named too.
 GBYTES=1000000000; MARGIN=$((8 * GBYTES)); BASE_B=$((2 * GBYTES)); PRE_B=$((GBYTES / 2))
 gb() { awk -v b="$1" 'BEGIN {printf "%.1f", b / 1e9}'; }
 free_of() { df -B1 --output=avail "$(nearest "$1")" 2>/dev/null | tail -1 | tr -d ' '; }
@@ -313,8 +318,12 @@ dev_of() { stat -c %d "$(nearest "$1")" 2>/dev/null || echo unknown; }
 if [ "${COND_LOCAL}" = 1 ]; then
   COND_B=$( { for f in atlas cms inventory SUMMARY.txt SHA256SUMS; do [ ! -e "${COND}/$f" ] || du -sb "${COND}/$f"; done; } | awk '{s += $1} END {printf "%d", s}')
 else COND_B=$((5 * GBYTES / 2)); say "space: the conditions set is not on a disk of this node and is not measured: 2.5 GB taken for it"; fi
-STG=(base prebuilt); SZ=("${BASE_B}" "${PRE_B}"); TG=("${BASE_TAG}" "${PRE_TAG}"); RQ=(base prebuilt); NOSIZE=""
+STG=(base prebuilt); SZ=("${BASE_B}" "${PRE_B}"); TG=("${BASE_TAG}" "${PRE_TAG}"); RQ=(base prebuilt); NOSIZE=""; UNKNOWN=""; BOUND=""
 for i in "${!LAYERS[@]}"; do
+  u="$(awk -v l="${LAYERS[$i]}" '$1 == "layer" && $NF == "GB" {t = 1; next} $1 == "TOTAL" {t = 0} t && $1 == l && $8 ~ /^[0-9]+$/ {print $8; exit}' "${LISTS}/summary.txt" 2>/dev/null || true)"
+  [ "${u:-0}" = 0 ] || UNKNOWN="${UNKNOWN} ${LAYERS[$i]}:${u}"
+  ub="$(awk -v l="${LAYERS[$i]}" '$1 == "layer" && $NF == "GB" {t = 1; next} $1 == "TOTAL" {t = 0} t && $1 == l && /GB upper bound/ {print "yes"; exit}' "${LISTS}/summary.txt" 2>/dev/null || true)"
+  [ -z "${ub}" ] || BOUND="${BOUND} ${LAYERS[$i]}"
   b="$(awk -v l="${LAYERS[$i]}" '$1 == "layer" && $NF == "GB" {t = 1; next} $1 == "TOTAL" {t = 0} t && $1 == l && $9 ~ /^[0-9.]+$/ {printf "%d", $9 * 1e9; exit}' "${LISTS}/summary.txt" 2>/dev/null || true)"
   [ -n "$b" ] || { NOSIZE="${NOSIZE} ${LAYERS[$i]}"; b=0; }
   STG+=("${LAYERS[$i]}"); SZ+=("$b"); TG+=("${LAYER_TAGS[$i]}"); RQ+=(layers)
@@ -324,6 +333,11 @@ if [ -n "${NOSIZE}" ]; then
   say "space: summary.txt of the lists has no size (column \"layer GB\") for:${NOSIZE}. The space check cannot be made."
   [ "${DRY}" = 1 ] || ! has_stage layers || { echo "build.sh: ${LISTS}/summary.txt has no size for the layer(s)${NOSIZE}" >&2; exit 2; }
 fi
+if [ -n "${UNKNOWN}" ]; then
+  say "space: the lists count directories of unknown size as 0 (layer:directories):${UNKNOWN}. The need below is too low by their size; make the lists with mklist.py --sizes (and --sibling-gb): then nothing is unknown."
+  [ "${DRY}" = 1 ] || ! has_stage layers || { echo "build.sh: ${LISTS}/summary.txt has directories of unknown size (layer:directories:${UNKNOWN}): the space check would be too low" >&2; exit 2; }
+fi
+[ -z "${BOUND}" ] || say "space: the size of these layers includes an upper bound (a catalog of several platforms), so the need below is too high by the difference:${BOUND}"
 GRAPH="$("${PODMAN}" info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo "${W}")"
 TMPD="$("${PODMAN}" info --format '{{.Store.ImageCopyTmpDir}}' 2>/dev/null || true)"; TMPD="${TMPD:-${TMPDIR:-/var/tmp}}"
 ONE=1; [ "$(dev_of "${GRAPH}")" = "$(dev_of "${TMPD}")" ] || ONE=0

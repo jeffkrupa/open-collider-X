@@ -933,6 +933,27 @@ class BuildSh(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
             self.assertIn("summary.txt has no size for the layer(s) l1 l2", r.stderr)
 
+    def test_space_check_needs_real_sizes(self):
+        """mklist.py counts a directory of unknown size as 0 (the first lists: 509 directories, 65.8 GB). Lists with such
+        directories: the dry run names the layers, a real run of the layers stops with exit code 2 before anything is
+        imported. An upper bound in a row is named and stops nothing."""
+        with tempfile.TemporaryDirectory() as T:
+            lists, cond = self.inputs(T)
+            self.assertFalse([l for l in self.dry(T).stdout.splitlines() if "unknown size" in l or "upper bound" in l])
+            summary = rd(f"{lists}/summary.txt")
+            wr(f"{lists}/summary.txt", summary.replace("5.00                    0      0.00        0", "5.00                   94      0.00       94"))
+            r = self.dry(T)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("# space: the lists count directories of unknown size as 0 (layer:directories): l2:94.", r.stdout)
+            r = self.build(T, space=False)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("has directories of unknown size (layer:directories: l2:94)", r.stderr)
+            self.assertFalse([c for c in self.podman_calls(T) if c.split()[0] in ("import", "run", "commit")])
+            wr(f"{lists}/summary.txt", summary.replace("   (a remark of mklist.py)", "   (includes 12.77 GB upper bound: catalog covers all platforms)"))
+            r = self.dry(T)
+            self.assertIn("# space: the size of these layers includes an upper bound (a catalog of several platforms), so the need below is too high by the difference: l2", r.stdout)
+            self.assertNotIn("unknown size", r.stdout)
+
     def test_inputs_on_a_disk_of_this_node(self):
         """(review N5) build.sh measured the conditions set with du at every call, also on EOS. The set, the lists and the work
         directory are bound into the containers of the build: a real run wants them on a local disk (exit code 2), and nothing
