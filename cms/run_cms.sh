@@ -70,10 +70,11 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 # cms_chain.sh, cmd.* and the step configurations are byte-identical to the ones written before the switch existed.
 # MULTIDET_PILEUP=1: step 2 overlays simulated minimum-bias events on every event (classical mixing of GEN-SIM hits, no
 # premixing), scenario CMS_PILEUP_SCENARIO: the official 2024 profile (table mean 44.9; crossings -12..+3 at 25 ns, Poisson).
-#   MULTIDET_PILEUP_POOL=<dir>  the pool: the directory that holds the job directories of pileup/build_pool.sh
-#                               (<dir>/<job>/cms/step1_gensim.root; one job directory itself, <dir>/cms/step1_gensim.root,
-#                               also works). Every such file is given to the mixer. On local disk (not EOS), no blank or
-#                               comma in the path.
+#   MULTIDET_PILEUP_POOL=<dir>  the pool, the same two layouts as atlas/run_atlas.sh accepts: one job directory of
+#                               pileup/build_pool.sh (<dir>/cms/step1_gensim.root; then that file alone is the pool) or a
+#                               directory of them (<dir>/<job>/cms/step1_gensim.root, every such file, in sorted order). On
+#                               local disk (not EOS). Only A-Za-z0-9_./+=- in the path and the file names (no blank, no
+#                               comma: the names are written into cms_chain.sh joined by commas); an empty file is refused.
 #   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = 64 x SEED on steps 1, 2 and 3. The engine of a module on
 #     stream i is then seeded initialSeed + 64 x SEED + i, and i < CMS_NTHREADS <= 64 (more threads are refused): two jobs
 #     with different seeds share no engine seed of a module, whatever their numbers of threads. (The stride was CMS_NTHREADS:
@@ -94,11 +95,17 @@ MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; CMS_PILEUP_SCENARIO="${CMS_PILEUP_SCENA
 case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[cms] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
 PILEUP_STEP2="--pileup NoPileUp"; SEED_OFFSET=""; POOL_DIR=""   # SEED_OFFSET: one python statement, empty without pileup
 if [ "${MULTIDET_PILEUP}" = 1 ]; then
+  [ "${CMS_PILEUP_SCENARIO}" != NoPileUp ] || { echo "[cms] MULTIDET_PILEUP=1 with CMS_PILEUP_SCENARIO=NoPileUp: unset one of the two"; exit 1; }
   [ -d "${MULTIDET_PILEUP_POOL:-}" ] || { echo "[cms] MULTIDET_PILEUP=1: MULTIDET_PILEUP_POOL='${MULTIDET_PILEUP_POOL:-}' is not a directory"; exit 1; }
   POOL_DIR="$(cd "${MULTIDET_PILEUP_POOL}" && pwd)"
-  POOL_FILES="$({ ls "${POOL_DIR}"/cms/step1_gensim.root "${POOL_DIR}"/*/cms/step1_gensim.root 2>/dev/null || true; } | LC_ALL=C sort | sed 's/^/file:/' | paste -sd, -)"
-  [ -n "${POOL_FILES}" ] || { echo "[cms] MULTIDET_PILEUP=1: no cms/step1_gensim.root or */cms/step1_gensim.root in ${POOL_DIR}"; exit 1; }
-  case "${POOL_FILES}" in *[[:space:]]*) echo "[cms] MULTIDET_PILEUP=1: blank in a pool file name under ${POOL_DIR}"; exit 1;; esac
+  POOL_LIST="${POOL_DIR}/cms/step1_gensim.root"   # one file per line: this one, or else those of the job directories below
+  [ -s "${POOL_LIST}" ] || POOL_LIST="$({ ls "${POOL_DIR}"/*/cms/step1_gensim.root 2>/dev/null || true; } | LC_ALL=C sort)"
+  [ -n "${POOL_LIST}" ] || { echo "[cms] MULTIDET_PILEUP=1: no cms/step1_gensim.root or */cms/step1_gensim.root in ${POOL_DIR}"; exit 1; }
+  while IFS= read -r f; do   # the mixer opens a pool file only when it picks it: an empty one would stop step 2 at some event
+    check_pool_paths cms "$f" || exit 1
+    [ -s "$f" ] || { echo "[cms] MULTIDET_PILEUP=1: pool file ${f} is empty"; exit 1; }
+  done <<< "${POOL_LIST}"
+  POOL_FILES="$(echo "${POOL_LIST}" | sed 's/^/file:/' | paste -sd, -)"
   [ "${CMS_NTHREADS}" -le 64 ] || { echo "[cms] MULTIDET_PILEUP=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; exit 1; }
   SEED_OFFSET="process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( 64 * SEED )))"
   PILEUP_STEP2="--pileup ${CMS_PILEUP_SCENARIO} --pileup_input ${POOL_FILES} --customise_commands \"${SEED_OFFSET}; process.pileupRecord = cms.OutputModule('PoolOutputModule', fileName = cms.untracked.string('file:step2_pileup_record.root'), outputCommands = cms.untracked.vstring('drop *', 'keep CrossingFramePlaybackInfoNew_mix_*_*', 'keep PileupSummaryInfos_addPileupInfo_*_*')); process.pileupRecord_step = cms.EndPath(process.pileupRecord); process.schedule.append(process.pileupRecord_step)\""

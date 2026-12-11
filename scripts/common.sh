@@ -38,6 +38,13 @@ check_pileup_nevents() {
   [ "$2" -ge 4 ] 2>/dev/null && return 0
   echo "[$1] MULTIDET_PILEUP=1: $2 events, at least 4 are needed: the ATLAS digitisation runs as four beam-spot sub-jobs (22, 22, 22 and 34% of the events) and the release fails on a sub-job without events"; return 1
 }
+# check_pool_paths <tag> <path>...: the pool directory and the pool files are written into the chain scripts unquoted, as
+# arguments of the transforms and of cmsDriver.py (CMS: joined by commas). Only A-Za-z0-9_./+=- are accepted in them: with
+# ( ' " the chain script did not parse, with ; & $ * it would have run something else, a comma split the CMS file list.
+check_pool_paths() {
+  local tag="$1" p; shift
+  for p in "$@"; do case "$p" in *[!A-Za-z0-9_./+=-]*) echo "[${tag}] MULTIDET_PILEUP_POOL: '$p' has a character outside A-Za-z0-9_./+=- (pool paths are written into the chain script unquoted)"; return 1;; esac; done
+}
 
 # Bind mounts every containerised step needs on this site: CVMFS (software), EOS + the Kerberos
 # credential cache (EOS FUSE authorises container processes through the host's krb5 ticket in

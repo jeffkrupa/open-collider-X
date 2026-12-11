@@ -55,7 +55,8 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 # pileup profile, mean mu 54.1, 39 bunch crossings from -800 to +150 ns):
 #   MULTIDET_PILEUP_POOL=<dir>  the pool: an output directory of pileup/build_pool.sh (<dir>/atlas/HITS.pool.root) or a directory
 #                               of such directories (<dir>/*/atlas/HITS.pool.root, taken in sorted order). One inclusive pool,
-#                               given as the low-pT minimum-bias input; no separate high-pT sample (number 0).
+#                               given as the low-pT minimum-bias input; no separate high-pT sample (number 0). Only
+#                               A-Za-z0-9_./+=- in the path and the file names (they are written into atlas_chain.sh).
 #   mu                          --jobNumber <seed> selects the job's slice of the profile; 98.5 is the profile's highest mu.
 #   beam spot                   the digitisation runs as four sub-jobs, one per beam-spot interval of the simulation (--splitConfig,
 #                               same event fractions as the simulation preset from 50 events on); all four use the one pool.
@@ -74,11 +75,14 @@ case "${ATLAS_PILEUP_WORKERS}" in *[!0-9]*|0) echo "[atlas] ATLAS_PILEUP_WORKERS
 PU_RECO=""; PU_RECORD=""; PU_POOL=""   # text appended to / after the Reco_tf line of atlas_chain.sh; the pool directory to bind
 if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
   check_pileup_nevents atlas "${NEV}" || exit 1   # fewer than 4 events: a digitisation sub-job would have none (scripts/common.sh)
+  case "${ATLAS_RECO_PREINCLUDE}" in *NoPileUp*) echo "[atlas] MULTIDET_PILEUP=1 with ATLAS_RECO_PREINCLUDE=${ATLAS_RECO_PREINCLUDE}, a preset without pileup: unset one of the two"; exit 1;; esac
   [ -n "${MULTIDET_PILEUP_POOL}" ] && [ -d "${MULTIDET_PILEUP_POOL}" ] || { echo "[atlas] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=<directory written by pileup/build_pool.sh, or a directory of such directories> (got '${MULTIDET_PILEUP_POOL}')"; exit 1; }
   PU_POOL="$(cd "${MULTIDET_PILEUP_POOL}" && pwd)"
+  check_pool_paths atlas "${PU_POOL}" || exit 1   # the pool path, and below the pool files, are written into atlas_chain.sh unquoted
   if [ -s "${PU_POOL}/atlas/HITS.pool.root" ]; then PU_FILES="${PU_POOL}/atlas/HITS.pool.root"
   else PU_FILES="$(printf '%s\n' "${PU_POOL}"/*/atlas/HITS.pool.root | LC_ALL=C sort | tr '\n' ' ')"; PU_FILES="${PU_FILES% }"; fi
   for f in ${PU_FILES}; do [ -s "$f" ] || { echo "[atlas] MULTIDET_PILEUP_POOL=${PU_POOL}: no atlas/HITS.pool.root and no */atlas/HITS.pool.root in it (paths with blanks are not supported)"; exit 1; }; done
+  check_pool_paths atlas ${PU_FILES} || exit 1
   PU_RECO=" --inputLowPtMinbiasHitsFile ${PU_FILES} --numberOfLowPtMinBias 98.5 --numberOfHighPtMinBias 0 --jobNumber ${SEED} --skipEvents 0"
   PU_RECO+=" --splitConfig 'HITtoRDO:Campaigns.BeamspotSplitMC23e' --digiSteeringConf StandardSignalOnlyTruth"
   PU_RECO+=" --postExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import setup; setup(flags, cfg, seed=${SEED})'"
