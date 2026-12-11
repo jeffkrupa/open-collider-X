@@ -45,6 +45,8 @@ set -eo pipefail
 CARD="${1:?card name, see config/pythia/ (e.g. minbias_inelastic_13p6TeV)}"; SEED="${2:?seed}"; NEV="${3:?nevents}"; OUT="${4:?output directory}"
 DETS="${5:-atlas cms}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export MULTIDET_PILEUP=0   # a pool job mixes nothing and needs no pool, whatever the caller's environment or the default says;
+                           # set before scripts/common.sh, which then sets none of the defaults of a pileup job either
 source "${REPO}/scripts/common.sh"
 STRIDE=10000
 case "${SEED}${NEV}" in *[!0-9]*) echo "[pool] seed and nevents must be non-negative integers"; exit 1;; esac
@@ -57,7 +59,6 @@ for d in ${DETS}; do case "${d}" in atlas|cms) STEPS="${STEPS} ${d}";; *) echo "
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
 echo "[pool] card=${CARD} seed=${SEED} nevents=${NEV} detectors='${DETS}' events ${FIRST}..$(( FIRST + NEV - 1 )) (CMS luminosity block ${SEED}) -> ${OUT}"
 
-export MULTIDET_PILEUP=0   # a pool job mixes nothing and needs no pool, whatever the caller's environment says
 export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
 export CMS_STOP_AFTER=sim CMS_FIRST_LUMI="${SEED}" CMS_FIRST_EVENT="${FIRST}"
 export CMS_SIM_SEED_OFFSET=1   # CMS random engines: no seed shared between pool jobs, whatever their seeds (see the header)
