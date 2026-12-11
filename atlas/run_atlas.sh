@@ -39,14 +39,26 @@ ATLAS_FRONTIER_SERVER="${ATLAS_FRONTIER_SERVER:-}"
 # FRONTIER_SERVER to a closed local port, which is never contacted, and points CORAL_DBLOOKUP_PATH at SQLite files), so the
 # same tags are read from files, without network.
 SETUP_EXTRA=""; [ -z "${ATLAS_SETUP_EXTRA:-}" ] || SETUP_EXTRA=$'\n'"[ -r '${ATLAS_SETUP_EXTRA}' ] || { echo '[atlas] ATLAS_SETUP_EXTRA: cannot read ${ATLAS_SETUP_EXTRA}'; exit 1; }; source '${ATLAS_SETUP_EXTRA}'; echo '[atlas] sourced ${ATLAS_SETUP_EXTRA} (ATLAS_SETUP_EXTRA)'"
-# Pileup-pool knobs (NOT physics; used by pileup/build_pool.sh). Both empty by default, and then atlas_chain.sh is
+# Pileup-pool knobs (NOT physics; used by pileup/build_pool.sh). All empty by default, and then atlas_chain.sh is
 # byte-identical to the one written before the knobs existed.
 #   ATLAS_STOP_AFTER=sim    stop after Sim_tf: EVNT and HITS only, no Reco_tf, no Derivation_tf.
 #   ATLAS_FIRST_EVENT=<n>   number of the first event, passed as Gen_tf --firstEvent (the transform's default is 1): events are
 #                           numbered n, n+1, ... in EVNT (EventInfo and the HepMC record) and keep that number in HITS.
-ATLAS_STOP_AFTER="${ATLAS_STOP_AFTER:-}"; ATLAS_FIRST_EVENT="${ATLAS_FIRST_EVENT:-}"
+#   ATLAS_HITS_PACKING=readback   how Sim_tf packs HITS.pool.root, for a file that is read back many times (a pileup pool): ZSTD
+#                           level 1 and one event per basket, by the release's own flags Output.TemporaryStreams and
+#                           Output.TreeAutoFlush, in place of its default for HITS (LZMA level 1, baskets flushed after at
+#                           most 10 events: 4 to 5 minimum-bias events each). The events are the same; the file is 17 to
+#                           18% larger. Why: the pileup digitisation unpacks a whole basket for every pool event it reads,
+#                           and LZMA is slow to unpack. Measured (200 ttbar events, 4 sub-jobs x 4 workers, one node,
+#                           2026-12-11, pool of 500 events as Sim_tf writes it by default and re-packed this way),
+#                           digitisation CPU: read in sequence 7,411 s and 6,581 s; a random 5% of the positions
+#                           (ATLAS_PILEUP_READ=thin:0.05:1) 11,364 s and 6,612 s.
+ATLAS_STOP_AFTER="${ATLAS_STOP_AFTER:-}"; ATLAS_FIRST_EVENT="${ATLAS_FIRST_EVENT:-}"; ATLAS_HITS_PACKING="${ATLAS_HITS_PACKING:-}"
 case "${ATLAS_STOP_AFTER}" in ""|sim) ;; *) echo "[atlas] ATLAS_STOP_AFTER='${ATLAS_STOP_AFTER}': empty or 'sim'"; exit 1;; esac
 case "${ATLAS_FIRST_EVENT}" in *[!0-9]*|0) echo "[atlas] ATLAS_FIRST_EVENT='${ATLAS_FIRST_EVENT}': a positive integer"; exit 1;; esac
+case "${ATLAS_HITS_PACKING}" in ""|readback) ;; *) echo "[atlas] ATLAS_HITS_PACKING='${ATLAS_HITS_PACKING}': empty or 'readback'"; exit 1;; esac
+SIM_PACKING=""   # text added to the Sim_tf line of atlas_chain.sh
+[ "${ATLAS_HITS_PACKING}" != readback ] || SIM_PACKING=$' --preExec \'EVNTtoHITS:flags.Output.TemporaryStreams=["HITS"]; flags.Output.TreeAutoFlush={"HITS":1}\''
 GEN_FIRST_EVENT=""; [ -z "${ATLAS_FIRST_EVENT}" ] || GEN_FIRST_EVENT=" --firstEvent=${ATLAS_FIRST_EVENT}"
 STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'..': nothing in it is expanded here)
 [ "${ATLAS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[atlas] ATLAS_STOP_AFTER=sim: no Reco_tf, no Derivation_tf"; echo "[atlas] done: $(date)"; ls -la *.pool.root; exit 0'
@@ -148,7 +160,7 @@ step() { local name=\$1; shift; echo "[atlas] === \$name: \$(date) ==="; echo "\
       --conditionsTag default:${ATLAS_CONDITIONS} --geometryVersion default:${ATLAS_GEOMETRY} \
       --preInclude "EVNTtoHITS:${ATLAS_SIM_PREINCLUDE}" --postInclude "default:PyJobTransforms.UseFrontier" \
       --inputEVNTFile EVNT.pool.root --outputHITSFile HITS.pool.root \
-      --maxEvents ${NEV} --jobNumber ${SEED} --randomSeed ${SEED} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )${STOP_AFTER_SIM}
+      --maxEvents ${NEV} --jobNumber ${SEED} --randomSeed ${SEED} --multithreaded $( [ ${ATLAS_NTHREADS} -gt 1 ] && echo True || echo False )${SIM_PACKING}${STOP_AFTER_SIM}
 
 [ -s AOD.pool.root ] || step 3_reco Reco_tf.py --CA --inputHITSFile HITS.pool.root --outputAODFile AOD.pool.root \
       --conditionsTag default:${ATLAS_CONDITIONS} --geometryVersion default:${ATLAS_GEOMETRY} \
