@@ -25,10 +25,19 @@
 # Limits, checked here: nevents <= 10000; <seed> <= 214747, which keeps event numbers below 2^31 (HepMC event numbers are int).
 # Random numbers of the CMS simulation: the engines of stream i of a cmsRun job are seeded <configured seed> + i, so two pool
 # jobs with consecutive seeds would share engine seeds on all but one stream and repeat primary-vertex positions (seen: 164
-# of 250 events of two such files). A pool job therefore sets CMS_SIM_SEED_OFFSET=1 (cms/run_cms.sh): the seeds become
-# (threads + 1) * <seed> + i, different for every (seed, stream) at a given number of threads; any two different pool seeds
-# are then safe, consecutive included.
+# of 250 events of two such files). A pool job therefore sets CMS_SIM_SEED_OFFSET=1 (cms/run_cms.sh): step 1 gets
+# eventSeedOffset = 64 * <seed>, and the engines of the vertex smearing and of Geant4 on stream i are seeded
+# 65 * <seed> + i, with i < CMS_NTHREADS <= 64 (more threads are refused): different for every (seed, stream), whatever the
+# numbers of threads of the pool jobs; any two different pool seeds are then safe, consecutive included.
 # Checked here: the step-1 configuration holds the offset. (The signal chain without pileup is not changed by this.)
+# POOL SEEDS AND SIGNAL SEEDS MUST NOT COINCIDE: a signal job with MULTIDET_PILEUP=1 gets the same offset on its step 1, so a
+# signal job of seed S simulates its events with the engine seeds of the pool job of seed S (65 * S + i), stream by stream:
+# its primary-vertex positions would repeat those of the events of that pool file, which it may overlay. Nothing here or in
+# the run scripts enforces it (both take any seed from 1; with the offset at most 12,133,486, scripts/common.sh check_seed,
+# and here at most 214,747): whoever makes a pool chooses a range of pool seeds and keeps the signal seeds out of it (e.g.
+# pool 100001 to 100040, signal from 150000).
+# Pool files made before the stride was 64 (commit f6d3585) have other engine seeds (no offset, or threads * <seed>): rebuild
+# them, do not mix them with new ones.
 # After the run the identities are read back from the pool files and compared with the above (pileup/pool_ids.py): the job
 # fails if a pool file does not hold exactly these events.
 set -eo pipefail
