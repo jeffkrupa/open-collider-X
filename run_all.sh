@@ -20,6 +20,7 @@ set -eo pipefail
 PROC="${1:?process name, see config/pythia/}"; SEED="${2:?seed}"; NEV="${3:?nevents}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${REPO}/scripts/common.sh"
+check_seed run_all "${SEED}" || exit 1   # here, so that a seed the detector scripts refuse stops the job before the generator
 OUT="${4:-${REPO}/output/${PROC}_seed${SEED}_n${NEV}}"
 STEPS="${STEPS:-gen atlas cms}"
 case "${PROC}" in gun_*) export ATLAS_GEN_JOBCONFIG="${ATLAS_GEN_JOBCONFIG:-999003}";; esac   # single-particle events need the relaxed Gen_tf checks

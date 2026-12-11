@@ -12,6 +12,7 @@ set -eo pipefail
 HEPMC="${1:?input HepMC2 file}"; OUT="${2:?output dir}"; SEED="${3:?seed}"; NEV="${4:?nevents}"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${REPO}/config/versions.env"; source "${REPO}/scripts/common.sh"
+check_seed cms "${SEED}" || exit 1   # digits only; with the pileup switch or the pool knob also the upper bound (scripts/common.sh)
 # Site knob (NOT physics): CMS_SITE picks a repo-shipped CMS site configuration, config/site/<name>/siteconf, for hosts
 # where /cvmfs/cms.cern.ch/SITECONF/local does not resolve to a usable site (cloud instances; e.g. cdn: conditions through
 # the openhtc.io CDN). CMSSW 14 reads $SITECONFIG_PATH/JobConfig/site-local-config.xml and the storage description
@@ -73,10 +74,17 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 #                               (<dir>/<job>/cms/step1_gensim.root; one job directory itself, <dir>/cms/step1_gensim.root,
 #                               also works). Every such file is given to the mixer. On local disk (not EOS), no blank or
 #                               comma in the path.
-#   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = CMS_NTHREADS x SEED on steps 1, 2 and 3. The engine of a
-#     module on stream i is then seeded initialSeed + i + CMS_NTHREADS x SEED, so no two jobs share a seed of any module
-#     (without it steps 2 and 3 use the release's default seeds in every job, the same pileup in every job; and stream i of
-#     job S shares its step-1 seeds with stream i-1 of job S+1). The service wraps seeds at 900,000,001: larger values are refused.
+#   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = 64 x SEED on steps 1, 2 and 3. The engine of a module on
+#     stream i is then seeded initialSeed + 64 x SEED + i, and i < CMS_NTHREADS <= 64 (more threads are refused): two jobs
+#     with different seeds share no engine seed of a module, whatever their numbers of threads. (The stride was CMS_NTHREADS:
+#     seed 30 with 1 thread then had the engine seeds of stream 2 of seed 7 with 4 threads, and the same overlay. Without
+#     any offset steps 2 and 3 use the release's default seeds, the same pileup in every job, and stream i of job S shares
+#     its step-1 seeds with stream i-1 of job S+1.) Pool jobs get the same offset on step 1 (CMS_SIM_SEED_OFFSET below), so
+#     a pool job and a signal job share engine seeds if and only if they have the same seed: keep the seeds of the pool
+#     jobs and of the signal jobs apart. The service wraps engine seeds above 900,000,000: check_seed (scripts/common.sh)
+#     refuses the seeds that would reach it.
+#     Step 1 has the offset too, so the simulated signal of a seed (vertex position, Geant4) with MULTIDET_PILEUP=1 is NOT
+#     the signal of the same seed with MULTIDET_PILEUP=0; the generated events are the same. (In ATLAS it is the same.)
 #   Record: step2_pileup_record.root, a second output of step 2 (EDM file, one entry per event, in file order of step 2):
 #     CrossingFramePlaybackInfoNew_mix (the pool events of every crossing, what mix.playback replays) and
 #     PileupSummaryInfos_addPileupInfo (per crossing: number of collisions, true mean, z, and run:lumi:event of every pool
@@ -91,23 +99,24 @@ if [ "${MULTIDET_PILEUP}" = 1 ]; then
   POOL_FILES="$({ ls "${POOL_DIR}"/cms/step1_gensim.root "${POOL_DIR}"/*/cms/step1_gensim.root 2>/dev/null || true; } | LC_ALL=C sort | sed 's/^/file:/' | paste -sd, -)"
   [ -n "${POOL_FILES}" ] || { echo "[cms] MULTIDET_PILEUP=1: no cms/step1_gensim.root or */cms/step1_gensim.root in ${POOL_DIR}"; exit 1; }
   case "${POOL_FILES}" in *[[:space:]]*) echo "[cms] MULTIDET_PILEUP=1: blank in a pool file name under ${POOL_DIR}"; exit 1;; esac
-  [ $(( (CMS_NTHREADS + 1) * SEED + CMS_NTHREADS )) -le 900000000 ] || { echo "[cms] MULTIDET_PILEUP=1: seed ${SEED} with ${CMS_NTHREADS} streams gives engine seeds above 900,000,000 (they would wrap)"; exit 1; }
-  SEED_OFFSET="process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( CMS_NTHREADS * SEED )))"
+  [ "${CMS_NTHREADS}" -le 64 ] || { echo "[cms] MULTIDET_PILEUP=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; exit 1; }
+  SEED_OFFSET="process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( 64 * SEED )))"
   PILEUP_STEP2="--pileup ${CMS_PILEUP_SCENARIO} --pileup_input ${POOL_FILES} --customise_commands \"${SEED_OFFSET}; process.pileupRecord = cms.OutputModule('PoolOutputModule', fileName = cms.untracked.string('file:step2_pileup_record.root'), outputCommands = cms.untracked.vstring('drop *', 'keep CrossingFramePlaybackInfoNew_mix_*_*', 'keep PileupSummaryInfos_addPileupInfo_*_*')); process.pileupRecord_step = cms.EndPath(process.pileupRecord); process.schedule.append(process.pileupRecord_step)\""
   RECO_CUSTOMISE="${RECO_CUSTOMISE} --customise_commands \"${SEED_OFFSET}\""
   SEED_OFFSET="; ${SEED_OFFSET}"   # as appended to the --customise_commands of step 1
-  echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(echo "${POOL_FILES}" | tr ',' '\n' | wc -l) pool file(s) in ${POOL_DIR}, eventSeedOffset $(( CMS_NTHREADS * SEED ))"
+  echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(echo "${POOL_FILES}" | tr ',' '\n' | wc -l) pool file(s) in ${POOL_DIR}, eventSeedOffset $(( 64 * SEED ))"
 fi
 # Pool knob (NOT physics; set by pileup/build_pool.sh). CMS_SIM_SEED_OFFSET=1: step 1 gets the eventSeedOffset described above
-# (CMS_NTHREADS x SEED) and nothing else changes; no mixing. Without it the engines of stream i are seeded SEED + i, so stream i
-# of job S and stream i-1 of job S+1 draw the same primary-vertex positions (two 250-event pool files of consecutive seeds had
-# 164 positions in common). Empty (default): nothing is added. MULTIDET_PILEUP=1 sets the same offset itself, on steps 1 to 3.
+# (64 x SEED; the engines are seeded 65 x SEED + i) and nothing else changes; no mixing. Without it the engines of stream i are
+# seeded SEED + i, so stream i of job S and stream i-1 of job S+1 draw the same primary-vertex positions (two 250-event pool
+# files of consecutive seeds had 164 positions in common). Empty (default): nothing is added. MULTIDET_PILEUP=1 sets the same
+# offset itself, on steps 1 to 3.
 CMS_SIM_SEED_OFFSET="${CMS_SIM_SEED_OFFSET:-}"
 case "${CMS_SIM_SEED_OFFSET}" in ""|1) ;; *) echo "[cms] CMS_SIM_SEED_OFFSET='${CMS_SIM_SEED_OFFSET}': empty or 1"; exit 1;; esac
 if [ "${CMS_SIM_SEED_OFFSET}" = 1 ] && [ -z "${SEED_OFFSET}" ]; then
-  [ $(( (CMS_NTHREADS + 1) * SEED + CMS_NTHREADS )) -le 900000000 ] || { echo "[cms] CMS_SIM_SEED_OFFSET=1: seed ${SEED} with ${CMS_NTHREADS} streams gives engine seeds above 900,000,000 (they would wrap)"; exit 1; }
-  SEED_OFFSET="; process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( CMS_NTHREADS * SEED )))"
-  echo "[cms] CMS_SIM_SEED_OFFSET=1: eventSeedOffset $(( CMS_NTHREADS * SEED )) on step 1"
+  [ "${CMS_NTHREADS}" -le 64 ] || { echo "[cms] CMS_SIM_SEED_OFFSET=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; exit 1; }
+  SEED_OFFSET="; process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( 64 * SEED )))"
+  echo "[cms] CMS_SIM_SEED_OFFSET=1: eventSeedOffset $(( 64 * SEED )) on step 1"
 fi
 
 cat > "${OUT}/cms_chain.sh" <<INNER

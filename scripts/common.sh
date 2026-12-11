@@ -17,6 +17,20 @@ mkdirp() {
   local x; for x in "${todo[@]}"; do mkdir "$x" 2>/dev/null || [ -d "$x" ] || { echo "mkdirp: cannot create $x" >&2; return 1; }; done   # race-safe: parallel tasks may create the same parent
 }
 
+# check_seed <tag> <seed>: the seed of a job as run_all.sh (before anything runs), atlas/run_atlas.sh and cms/run_cms.sh
+# accept it: digits only, no leading zero (bash arithmetic stops at 08 and reads 010 as 8; 1e3 or -1 would reach the
+# transforms). For a job whose CMS random engines get the per-seed offset (MULTIDET_PILEUP=1, or the pool jobs'
+# CMS_SIM_SEED_OFFSET=1) also at most PILEUP_SEED_MAX, in both detectors because one seed names the job in both: the engine
+# of a module on stream i is seeded initialSeed + 64 x seed + i with i <= 63 (cms/run_cms.sh), the largest initialSeed
+# of the release is 123,456,789 (IOMC/RandomEngine/python/IOMC_cff.py), and the service wraps seeds above 900,000,000.
+PILEUP_SEED_MAX=$(( (900000000 - 123456789 - 63) / 64 ))   # 12,133,486
+check_seed() {
+  case "$2" in ''|*[!0-9]*|0?*) echo "[$1] seed '$2': digits only, no leading zero"; return 1;; esac
+  [ "${MULTIDET_PILEUP:-0}" = 1 ] || [ "${CMS_SIM_SEED_OFFSET:-}" = 1 ] || return 0
+  [ "${#2}" -le "${#PILEUP_SEED_MAX}" ] && [ "$2" -le "${PILEUP_SEED_MAX}" ] && return 0
+  echo "[$1] seed $2: at most ${PILEUP_SEED_MAX} with MULTIDET_PILEUP=1 (or CMS_SIM_SEED_OFFSET=1): above it CMS random-engine seeds pass 900,000,000 and wrap; one bound for both detectors"; return 1
+}
+
 # Bind mounts every containerised step needs on this site: CVMFS (software), EOS + the Kerberos
 # credential cache (EOS FUSE authorises container processes through the host's krb5 ticket in
 # /run/user/<uid>; without that bind, EOS is read/write-denied inside apptainer), and /tmp.

@@ -14,6 +14,7 @@ HEPMC="${1:?input HepMC file}"; OUT="${2:?output dir}"; SEED="${3:?seed}"; NEV="
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${REPO}/scripts/common.sh"
 source "${REPO}/config/versions.env"
+check_seed atlas "${SEED}" || exit 1   # digits only; with the pileup switch also the upper bound (scripts/common.sh)
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"; HEPMC="$(readlink -f "${HEPMC}")"
 
 # ---- physics/conditions configuration (edit here, not in the commands below) ----
