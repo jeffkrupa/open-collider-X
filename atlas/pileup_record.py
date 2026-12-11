@@ -2,7 +2,7 @@
 """Record of the pileup that each signal event got in the ATLAS digitisation, as a small flat ROOT file that uproot reads.
 
     python atlas/pileup_record.py --rdo tmp.RDO* --out pileup_record.root --seed 150000 --nevents 200 --hits HITS.pool.root \
-           [--pool-dir <pool directory>] --pool <pool HITS files, in the order given to the digitisation> [--no-split] [--job-number N]
+           [--pool-dir <pool directory>] --pool <pool HITS files, in the order given to the digitisation> [--no-split] [--job-number N] [--random-mu]
 
 Run inside the Athena environment (asetup), after Reco_tf.py: the RDO is the only file that holds the list of pool events
 (container PileUpEventInfo); it is a temporary file of the chain and neither AOD nor DAOD_PHYSLITE keeps the list. Reco_tf.py
@@ -24,9 +24,10 @@ Output, tree "pileup", one entry per signal event (in the order of the RDO files
                                     this signal event; -1 if --pool was not given or the list is not what a serial job reads
 Tree "job", one entry: seed, job_number, n_events, split (1: four beam-spot sub-jobs), pool_events, n_other_beamspot (signal
   events digitised in another beam-spot interval than they were simulated in), pool_file (names),
-  pool_file_events, start (pool position at which each sub-job began), expected_mu (the job's slice of the profile, one value
-  per event, sorted), profile_mu / profile_events (the whole campaign profile), check_events, check_mu, check_pool (1 passed,
-  0 failed, -1 not done).
+  pool_file_events, start (pool position at which each sub-job began), random_mu (1: the mu of each event was drawn at
+  random from the profile, --random-mu; 0: the release's slices by job number), expected_mu (the mu values this job must
+  have, one per event, sorted), profile_mu / profile_events (the whole campaign profile), check_events, check_mu, check_pool
+  (1 passed, 0 failed, -1 not done).
 
 The file is written as <out>.part and gets its name only after the checks: if one fails (exit status 1) it is left as
 <out>.failed, for diagnosis, and no <out> exists, so that a rerun of the chain in the same directory (which runs this tool
@@ -34,9 +35,10 @@ when <out> is missing) cannot pass on a record whose check failed.
 
 Checks:
   events  the RDO holds exactly --nevents signal events, each once
-  mu      the sampled mu values are, as a set with multiplicities, the slice of the profile that the release assigns to this
-          job number, number of events and split (computed here with the release's own functions, as
-          RunDependentSimComps.PileUpUtils.generatePileUpProfile does)
+  mu      the sampled mu values are, as a set with multiplicities, the ones this job must have (computed here with the
+          release's own functions, as RunDependentSimComps.PileUpUtils.generatePileUpProfile does): with --random-mu (the
+          chain, atlas/python/MultiDetPileup.random_mu) the draw per event with the seed of each sub-job; without it the
+          slice of the profile that the release assigns to this job number, number of events and split
   pool    (with --hits and --pool) every sub-job read the pool in sequence, from the start position that
           atlas/python/MultiDetPileup.py sets for this seed, each signal event taking the next n_pileup pool events in the
           order of the signal HITS file. If this holds, (pool file list, seed, number of events) reproduce the choice.
@@ -131,17 +133,22 @@ def split_counts(nevents):
     return counts
 
 
-def expected_slice(job_number, nevents, split):
-    """(sorted mu values the release assigns to this job, profile rows) -- as PileUpUtils.generatePileUpProfile does"""
+def expected_slice(job_number, nevents, split, random_seed=None):
+    """(sorted mu values the release assigns to this job, profile rows) -- as PileUpUtils.generatePileUpProfile does.
+    random_seed (the job's seed): the draw per event of MultiDetPileup.random_mu; None: the slices by job number"""
     from importlib import import_module
-    from RunDependentSimComps.RunDependentMCTaskIterator import getRunLumiInfoFragment
+    from RunDependentSimComps.RunDependentMCTaskIterator import getRunLumiInfoFragment, getRandomlySampledRunLumiInfoFragment
     prof = import_module(PROFILE).setupProfile(None)
     parts = [(prof, nevents)] if not split else [([x for x in prof if x.get("step") == s], n) for s, n in enumerate(split_counts(nevents))]
+    if random_seed is not None:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "python"))
+        from MultiDetPileup import mu_seed
     mu = []
-    for task, n in parts:
+    for s, (task, n) in enumerate(parts):
         if n < 1: continue
-        for x in getRunLumiInfoFragment(jobnumber=job_number - 1, task=task, maxEvents=n, totalEvents=nevents, skipEvents=0):
-            mu += [float(x["mu"])] * int(x["evts"])
+        if random_seed is not None: rows = getRandomlySampledRunLumiInfoFragment(jobnumber=mu_seed(random_seed, s), task=task, maxEvents=n, totalEvents=nevents, skipEvents=0)
+        else: rows = getRunLumiInfoFragment(jobnumber=job_number - 1, task=task, maxEvents=n, totalEvents=nevents, skipEvents=0)
+        for x in rows: mu += [float(x["mu"])] * int(x["evts"])
     return sorted(mu), prof
 
 
@@ -150,6 +157,7 @@ def main():
     ap.add_argument("--rdo", nargs="+", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, required=True); ap.add_argument("--job-number", type=int, help="default: the seed")
     ap.add_argument("--nevents", type=int); ap.add_argument("--no-split", action="store_true")
+    ap.add_argument("--random-mu", action="store_true", help="the job drew the mu of each event at random (MultiDetPileup.random_mu, seed --seed)")
     ap.add_argument("--hits"); ap.add_argument("--pool", nargs="*", default=[]); ap.add_argument("--start", type=int, nargs="*", help="pool start of each sub-job (default: MultiDetPileup.pool_start)")
     ap.add_argument("--pool-dir", help="the pool files are named relative to this directory in the record (default: their base names)")
     a = ap.parse_args()
@@ -164,10 +172,10 @@ def main():
 
     exp, prof = [], []
     try:
-        exp, prof = expected_slice(job, nreq, split)
+        exp, prof = expected_slice(job, nreq, split, a.seed if a.random_mu else None)
         got = sorted(e["mu"] for e in ev)
         ok["mu"] = int(len(got) == len(exp) and all(abs(x - y) < 1e-3 for x, y in zip(got, exp)))
-        if not ok["mu"]: msg.append(f"mu: sampled {got[:5]}..{got[-5:]} (n={len(got)}), expected for job number {job} {exp[:5]}..{exp[-5:]} (n={len(exp)})")
+        if not ok["mu"]: msg.append(f"mu: sampled {got[:5]}..{got[-5:]} (n={len(got)}), expected for {'the random draw of seed ' + str(a.seed) if a.random_mu else 'job number ' + str(job)} {exp[:5]}..{exp[-5:]} (n={len(exp)})")
     except ImportError as e: print(f"[pileup_record] expected mu slice not computed (no Athena release here: {e})")
 
     pool_ev, pool_n, starts = [], [], []
@@ -216,9 +224,9 @@ def main():
         t.Fill()
     t.Write()
     j = ROOT.TTree("job", "the job's pileup settings, its slice of the profile and the checks")
-    jb = dict(seed=Q(), job_number=Q(), n_events=I(), split=I(), pool_events=I(), n_other_beamspot=I(), check_events=I(), check_mu=I(), check_pool=I()); jc = dict(seed="l", job_number="l")
+    jb = dict(seed=Q(), job_number=Q(), n_events=I(), split=I(), random_mu=I(), pool_events=I(), n_other_beamspot=I(), check_events=I(), check_mu=I(), check_pool=I()); jc = dict(seed="l", job_number="l")
     for k, v in jb.items(): j.Branch(k, v, f"{k}/{jc.get(k, 'I')}")
-    jb["seed"][0] = a.seed; jb["job_number"][0] = job; jb["n_events"][0] = n; jb["split"][0] = int(split); jb["pool_events"][0] = len(pool_ev); jb["n_other_beamspot"][0] = other
+    jb["seed"][0] = a.seed; jb["job_number"][0] = job; jb["n_events"][0] = n; jb["split"][0] = int(split); jb["random_mu"][0] = int(a.random_mu); jb["pool_events"][0] = len(pool_ev); jb["n_other_beamspot"][0] = other
     jb["check_events"][0] = ok["events"]; jb["check_mu"][0] = ok["mu"]; jb["check_pool"][0] = ok["pool"]
     vecs = dict(start=("int", starts), pool_file_events=("int", pool_n), expected_mu=("float", exp), profile_mu=("float", [float(x["mu"]) for x in prof]),
                 profile_events=("int", [int(x["evts"]) for x in prof]), pool_file=("string", pool_names))

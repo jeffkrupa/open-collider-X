@@ -53,23 +53,23 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 # Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default): no pileup; atlas_chain.sh and cmd.* are then
 # byte-identical to those written before the switch existed. MULTIDET_PILEUP=1: the digitisation step of Reco_tf.py overlays
 # minimum-bias events mixed directly from simulated HITS, with the release's MC23e settings (preset Campaigns.MC23e: the 2024
-# pileup profile, 39 bunch crossings from -800 to +150 ns). The whole profile has mean mu 54.07 and sd 15.15; ONE job does not
-# follow it (see mu):
+# pileup profile, mean mu 54.07 and sd 15.15; 39 bunch crossings from -800 to +150 ns):
 #   MULTIDET_PILEUP_POOL=<dir>  the pool: an output directory of pileup/build_pool.sh (<dir>/atlas/HITS.pool.root) or a directory
 #                               of such directories (<dir>/*/atlas/HITS.pool.root, taken in sorted order). One inclusive pool,
 #                               given as the low-pT minimum-bias input; no separate high-pT sample (number 0). Only
 #                               A-Za-z0-9_./+=- in the path and the file names (they are written into atlas_chain.sh).
-#   mu                          --jobNumber <seed> selects the job's slice of the profile; 98.5 is the profile's highest mu. The
-#                               release gives a job two runs of consecutive mu values in each sub-job, not a sample of the
-#                               profile: one 200-event job has mean mu 51.9 to 54.9 and sd 5 to 35, an 8-event job e.g. mu 7.5,
-#                               13.5 x3, 92.5 x4. Jobs of 200 events with 20 consecutive seeds together give the profile exactly;
-#                               other job sizes need thousands of seeds for that. Seeds 0 and 1 get the same mu values.
+#   mu                          the mu of every event is drawn at random from the profile, with the release's own function and a
+#                               seed made of <seed> and the sub-job (atlas/python/MultiDetPileup.py, random_mu, a preExec of the
+#                               digitisation): the mu values of one job are a random sample of the profile. (The release's
+#                               default, slices of the profile by --jobNumber, gives one 200-event job a mean mu of 51.9 to 54.9
+#                               and an sd of 5 to 35, and the profile only to 20 consecutive job numbers together.) 98.5 is
+#                               the profile's highest mu.
 #   beam spot                   the digitisation runs as four sub-jobs, one per beam-spot interval of the simulation (--splitConfig,
 #                               same event fractions as the simulation preset from 50 events on); all four use the one pool.
 #   per job                     atlas/python/MultiDetPileup.py (postExec of the digitisation) makes the start position in the
 #                               pool, the random stream of the collisions per crossing and the bunch position depend on <seed>.
 #   record                      pileup_record.root (atlas/pileup_record.py, from the temporary RDO): the pool events of every
-#                               signal event with their bunch crossing, the sampled mu, and the job's expected mu slice.
+#                               signal event with their bunch crossing, the sampled mu, and the mu values this seed must give.
 #   memory                      Reco_tf.py runs a pileup digitisation as worker PROCESSES (AthenaMP), ATLAS_NTHREADS of them, and
 #                               each holds its own cache of pool events. ATLAS_PILEUP_WORKERS=<n> (default empty = ATLAS_NTHREADS)
 #                               sets the number of digitisation processes; the reconstruction keeps ATLAS_NTHREADS threads.
@@ -91,9 +91,10 @@ if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
   check_pool_paths atlas ${PU_FILES} || exit 1
   PU_RECO=" --inputLowPtMinbiasHitsFile ${PU_FILES} --numberOfLowPtMinBias 98.5 --numberOfHighPtMinBias 0 --jobNumber ${SEED} --skipEvents 0"
   PU_RECO+=" --splitConfig 'HITtoRDO:Campaigns.BeamspotSplitMC23e' --digiSteeringConf StandardSignalOnlyTruth"
+  PU_RECO+=" --preExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import random_mu; random_mu(flags, seed=${SEED})'"
   PU_RECO+=" --postExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import setup; setup(flags, cfg, seed=${SEED})'"
   [ -z "${ATLAS_PILEUP_WORKERS}" ] || PU_RECO+=" --athenaopts 'HITtoRDO:--nprocs=${ATLAS_PILEUP_WORKERS}'"
-  PU_RECORD=$'\n'"[ -s pileup_record.root ] || { echo \"[atlas] pileup record (atlas/pileup_record.py), \$(date)\"; python \"${REPO}/atlas/pileup_record.py\" --rdo tmp.RDO* --out pileup_record.root --seed ${SEED} --nevents ${NEV} --hits HITS.pool.root --pool-dir ${PU_POOL} --pool ${PU_FILES} > log.pileup_record 2>&1 || { echo \"[atlas] pileup record FAILED (see ${OUT}/log.pileup_record)\"; tail -20 log.pileup_record; exit 1; }; grep '^\\[pileup_record\\]' log.pileup_record | sed 's/^/[atlas] /'; }"
+  PU_RECORD=$'\n'"[ -s pileup_record.root ] || { echo \"[atlas] pileup record (atlas/pileup_record.py), \$(date)\"; python \"${REPO}/atlas/pileup_record.py\" --rdo tmp.RDO* --out pileup_record.root --seed ${SEED} --nevents ${NEV} --random-mu --hits HITS.pool.root --pool-dir ${PU_POOL} --pool ${PU_FILES} > log.pileup_record 2>&1 || { echo \"[atlas] pileup record FAILED (see ${OUT}/log.pileup_record)\"; tail -20 log.pileup_record; exit 1; }; grep '^\\[pileup_record\\]' log.pileup_record | sed 's/^/[atlas] /'; }"
 fi
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
