@@ -37,9 +37,12 @@ timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.
                                         that job's name: the release's own monitor (prmon.summary.<job>.json next to the logs; sampled
                                         every 30 s). null when those files are not there (a delivery made without the step logs).
                                         The memory an ATLAS step needs. memory_note repeats this in the file
-  job_peak_mem_bound_kb, job_peak_mem_bound_steps   the job as a whole is not measured. Upper limit from the step peaks: the largest
-                                        single step, or ATLAS step + CMS step for the pairs whose time windows overlap (concurrent
-                                        mode), and the step or pair that gives it. The two peaks of a pair need not coincide
+  job_peak_mem_estimate_kb, job_peak_mem_estimate_steps   the job as a whole is NOT measured. An estimate added up from the step
+                                        peaks: the largest single step, or ATLAS step + CMS step for the pairs whose time windows
+                                        overlap (concurrent mode), and the step or pair that gives it. Not a limit in either direction:
+                                        the two peaks of a pair need not coincide (too high), and the processes around the steps (the
+                                        ATLAS transform, shells, the container runtime) are not in it (too low: a few hundred MB).
+                                        null, with the reason in ..._steps, when ATLAS ran with pileup and a step has no prmon number
   <S>.exit_status                       exit status of the step (time -v); 128 + N if it was killed by signal N
   <S>.out.<file>.bytes, <S>.out.<file>.bytes_per_event   output files of the step that exist, size and size / events. A file has a
                                         fixed part (metadata, branch headers), so a run of a few events overstates the size per event
@@ -93,9 +96,11 @@ CMS_SCENARIO = os.path.join(REPO, "pileup", "cms_pileup_scenario.json")   # the 
 MEMORY_NOTE = ("<S>.peak_rss_kb: largest single process of the step (/usr/bin/time -v). atlas.<step>.peak_pss_kb: largest proportional set size summed over all "
                "processes of one Athena job of the step (prmon, sampled every 30 s; null without prmon files), from the job atlas.<step>.peak_pss_job. A pileup "
                "digitisation runs worker processes, so its memory is peak_pss_kb, not peak_rss_kb; a cmsRun step is one process, so peak_rss_kb is its memory. "
-               "The job as a whole is not measured. job_peak_mem_bound_kb is an upper limit made of the step peaks: the largest single step, or ATLAS step + CMS "
+               "The job as a whole is NOT measured. job_peak_mem_estimate_kb is added up from the step peaks: the largest single step, or ATLAS step + CMS "
                "step for the pairs whose time windows overlap (step start in atlas.log / cms.log, plus wall_s), with peak_pss_kb for ATLAS where it exists; "
-               "job_peak_mem_bound_steps names the step or pair. The two peaks of a pair need not coincide, so the job's true peak can be lower")
+               "job_peak_mem_estimate_steps names the step or pair. It is an estimate, not a limit: the two peaks of a pair need not coincide (then the job's "
+               "peak is lower), and the processes around the steps (the ATLAS transform, shells, the container runtime) are not counted (then it is a few "
+               "hundred MB higher). For a memory request add a margin, and note that a batch system may also count the page cache of the job")
 
 # ---- branch names, read off the stored reference files (DAOD_PHYSLITE with MultiDetPHYSLITE content; NanoAOD with PF candidates, tracks, clusters)
 A = dict(event="EventInfoAuxDyn.eventNumber", mu="EventInfoAuxDyn.actualInteractionsPerCrossing",
@@ -325,14 +330,16 @@ def build_timing(run, nev, gen_events):
     return t, found
 
 
-def job_memory_bound(run, t):
-    """(kB, 'atlas.3_reco + cms.3_reco') upper limit of the job's memory from the step peaks, see MEMORY_NOTE; (None, reason) if a
-    step that ran worker processes has no prmon number (its time -v number is one process only)"""
-    win = {}
+def job_memory_estimate(run, t):
+    """(kB, 'atlas.3_reco + cms.3_reco') estimate of the job's peak memory from the step peaks, see MEMORY_NOTE; (None, reason) if an
+    ATLAS step that ran worker processes has no prmon number (its time -v number is one process only). Without the step logs the
+    worker processes cannot be seen, so with ATLAS pileup on every ATLAS step must have its prmon number"""
+    win = {}; pu = pileup_on(run, "atlas")
     for exp in ("atlas", "cms"):
         for s, t0 in marks(f"{run}/{exp}.log")[0].items():
             k = f"{exp}.{s}"; w = t.get(f"{k}.wall_s"); m = t.get(f"{k}.peak_pss_kb") or t.get(f"{k}.peak_rss_kb")
             if t.get(f"{k}.mp_jobs") and not t.get(f"{k}.peak_pss_kb"): return None, f"{k} ran worker processes and has no prmon file"
+            if pu and exp == "atlas" and not t.get(f"{k}.peak_pss_kb"): return None, f"ATLAS ran with pileup and {k} has no prmon file"
             if w is not None and m: win[k] = (t0, t0 + datetime.timedelta(seconds=w), m)
     cand = [(m, k) for k, (_, _, m) in win.items()] + [(t["gen.peak_rss_kb"], "gen")] * bool(t.get("gen.peak_rss_kb"))
     cand += [(m + m2, f"{k} + {k2}") for k, (a0, a1, m) in win.items() if k.startswith("atlas.") for k2, (b0, b1, m2) in win.items() if k2.startswith("cms.") and a0 < b1 and b0 < a1]
@@ -418,8 +425,8 @@ def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
     for n, m, v, c in sets:
         b = np.linspace(0, m.max() + 1, 21); i = np.digitize(m, b)
         x = [m[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]; y = [v[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]
-        ax.plot(x, y, "o-", color=c, label=n)
-    ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("reconstructed primary vertices"); ax.legend(); fig.tight_layout()
+        ax.plot(x, y, "o", color=c, label=n)   # points only: the mu values of one ATLAS job can leave a wide gap (the two ends of the profile)
+    ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("reconstructed primary vertices (mean per bin of mu)"); ax.legend(); fig.tight_layout()
     f = f"{out}/qa/pileup_vertices_vs_mu.png"; fig.savefig(f, dpi=110); plt.close(fig)
     return f
 
@@ -548,7 +555,7 @@ def main():
          "events_requested_source": "--requested" if a.requested is not None else "gen/events.json (nevents written by the generator)",
          "events_generated": (ej or {}).get("nevents"), "run_all_rc": a.rc, "cpus_used": a.cpus_used}
     tim, found = build_timing(run, nreq, (ej or {}).get("nevents"))
-    t.update(tim); t["job_peak_mem_bound_kb"], t["job_peak_mem_bound_steps"] = job_memory_bound(run, t); t["memory_note"] = MEMORY_NOTE
+    t.update(tim); t["job_peak_mem_estimate_kb"], t["job_peak_mem_estimate_steps"] = job_memory_estimate(run, t); t["memory_note"] = MEMORY_NOTE
     t.update(machine()); t.update(repo_info(run)); t.update(releases(run, ej))
     t["concurrency"] = concurrency(run, a.concurrency)
     try: t["atlas_threads_env"] = int(re.search(r"ATHENA_CORE_NUMBER=(\d+)", open(f"{run}/atlas/atlas_chain.sh").read()).group(1))

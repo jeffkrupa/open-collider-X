@@ -23,6 +23,9 @@
 #                     by default; with CMS_WRITE_AODSIM=1 set by the caller: the AODSIM step3_reco.root and the MiniAOD
 #                     step3_reco_inMINIAODSIM.root)   (lets you re-derive / re-dump later) (~0.9 MB/event)
 # keep=all          : + ATLAS HITS, CMS step1_gensim.root (GEN-SIM) and step2_digiraw.root (GEN-SIM-RAW)  (~4.5 MB/event)
+# The sizes above are without pileup. With MULTIDET_PILEUP=1 the files with reconstructed objects are 2.6 to 4.5 times larger:
+# 200 ttbar events (2026-12-11, test pool) gave min 0.32 MB/event (0.42 with hepmc=1), std 1.2, all 5.1; the same job without
+# pileup 0.12 (0.21), 0.39, 3.5. Per file: timing.json <S>.out.<file>.bytes_per_event.
 # (The Run 2 chains of multidetector-dataset used other names, step4_reco.root, step6_nano.root, pfo_weight.root; this
 # repository's Run 3 chain never writes them, the copies below of those names are harmless leftovers.)
 #
