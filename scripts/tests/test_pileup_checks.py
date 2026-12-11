@@ -55,6 +55,22 @@ class Default(unittest.TestCase):
         self.assertEqual(hits, ['scripts/common.sh: ${MULTIDET_PILEUP:-0}'])
 
 
+class Seeds(unittest.TestCase):
+    def test_seed_zero_refused(self):
+        """seed 0 never worked (Pythia clock seed; cmsRun refuses engine seed 0): refused with and without pileup"""
+        for pu in ("0", "1"):
+            rc, out = sh("check_seed t 0", {"MULTIDET_PILEUP": pu})
+            self.assertEqual(rc, 1, pu); self.assertIn("seed 0: seeds start at 1", out)
+
+    def test_seeds(self):
+        for seed, pu, ok in (("1", "0", True), ("1", "1", True), ("7", "0", True), ("150000", "1", True), ("12133486", "1", True),
+                             ("12133487", "1", False), ("20000000", "1", False), ("20000000", "0", True), ("99999999999999999999", "1", False),
+                             ("00", "0", False), ("08", "0", False), ("010", "1", False), ("", "0", False), ("-1", "0", False), ("1e3", "0", False), ("7 ", "0", False)):
+            rc, out = sh(f"check_seed t '{seed}'", {"MULTIDET_PILEUP": pu})
+            self.assertEqual(rc == 0, ok, (seed, pu, out))
+        self.assertEqual(sh("check_seed t 20000000", {"CMS_SIM_SEED_OFFSET": "1"})[0], 1)   # the pool jobs' engine offset: the same bound
+
+
 class CheckPileup(unittest.TestCase):
     def test_switch_values(self):
         for v in ("true", "2", "yes", " 1", "1 ", "on", "01"):

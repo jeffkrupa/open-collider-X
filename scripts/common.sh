@@ -25,13 +25,16 @@ mkdirp() {
 
 # check_seed <tag> <seed>: the seed of a job as run_all.sh (before anything runs), atlas/run_atlas.sh and cms/run_cms.sh
 # accept it: digits only, no leading zero (bash arithmetic stops at 08 and reads 010 as 8; 1e3 or -1 would reach the
-# transforms). For a job whose CMS random engines get the per-seed offset (MULTIDET_PILEUP=1, or the pool jobs'
-# CMS_SIM_SEED_OFFSET=1) also at most PILEUP_SEED_MAX, in both detectors because one seed names the job in both: the engine
-# of a module on stream i is seeded initialSeed + 64 x seed + i with i <= 63 (cms/run_cms.sh), the largest initialSeed
+# transforms), and not 0: seed 0 never worked. Pythia reads Random:seed = 0 as "seed from the clock" (two runs of seed 0 gave
+# different events), and the CMS engines of stream 0 get seed 0 (initialSeed = seed, + 64 x seed with pileup), which
+# cmsRun refuses at beginJob ("try seeding with nonzero seed next time"), after the ATLAS chain has been started in parallel.
+# For a job whose CMS random engines get the per-seed offset (MULTIDET_PILEUP=1, or the pool jobs' CMS_SIM_SEED_OFFSET=1)
+# also at most PILEUP_SEED_MAX, in both detectors because one seed names the job in both: the engine of a module on stream i is seeded initialSeed + 64 x seed + i with i <= 63 (cms/run_cms.sh), the largest initialSeed
 # of the release is 123,456,789 (IOMC/RandomEngine/python/IOMC_cff.py), and the service wraps seeds above 900,000,000.
 PILEUP_SEED_MAX=$(( (900000000 - 123456789 - 63) / 64 ))   # 12,133,486
 check_seed() {
   case "$2" in ''|*[!0-9]*|0?*) echo "[$1] seed '$2': digits only, no leading zero"; return 1;; esac
+  [ "$2" != 0 ] || { echo "[$1] seed 0: seeds start at 1 (with 0 Pythia seeds from the clock and cmsRun refuses its engine seed 0)"; return 1; }
   [ "${MULTIDET_PILEUP}" = 1 ] || [ "${CMS_SIM_SEED_OFFSET:-}" = 1 ] || return 0
   [ "${#2}" -le "${#PILEUP_SEED_MAX}" ] && [ "$2" -le "${PILEUP_SEED_MAX}" ] && return 0
   echo "[$1] seed $2: at most ${PILEUP_SEED_MAX} with MULTIDET_PILEUP=1 (or CMS_SIM_SEED_OFFSET=1): above it CMS random-engine seeds pass 900,000,000 and wrap; one bound for both detectors"; return 1
