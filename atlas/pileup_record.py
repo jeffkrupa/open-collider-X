@@ -160,6 +160,7 @@ def main():
     ap.add_argument("--random-mu", action="store_true", help="the job drew the mu of each event at random (MultiDetPileup.random_mu, seed --seed)")
     ap.add_argument("--hits"); ap.add_argument("--pool", nargs="*", default=[]); ap.add_argument("--start", type=int, nargs="*", help="pool start of each sub-job (default: MultiDetPileup.pool_start)")
     ap.add_argument("--pool-dir", help="the pool files are named relative to this directory in the record (default: their base names)")
+    ap.add_argument("--read", default="", help="ATLAS_PILEUP_READ of the job (atlas/python/MultiDetPileup.py parse_read): how the sub-jobs went through the pool")
     a = ap.parse_args()
     pool_names = [os.path.relpath(p, a.pool_dir) if a.pool_dir else os.path.basename(p) for p in a.pool]
     job = a.job_number if a.job_number is not None else a.seed; split = not a.no_split
@@ -188,22 +189,31 @@ def main():
         for p in a.pool: x = event_numbers(p); pool_n.append(len(x)); pool_ev += x
         npool = len(pool_ev); order = {e: i for i, e in enumerate(hev)}
         counts = split_counts(nreq) if split else [nreq]
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "python"))
+        from MultiDetPileup import pool_start, parse_read, read_plan
+        order_, thin_ = parse_read(a.read); first_of = [sum(pool_n[:i]) for i in range(len(pool_n))]
         if a.start: starts = list(a.start)
-        else:
-            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "python"))
-            from MultiDetPileup import pool_start
-            starts = [pool_start(a.seed, s, npool) for s in range(len(counts))]
+        elif order_ == "seq" and not thin_: starts = [pool_start(a.seed, s, npool) for s in range(len(counts))]
+        else: starts = []                                    # the plan of atlas/python/MultiDetPileup.py read_plan, not one start position
+
+        def stream(s):
+            """positions (in the order of --pool) of the pool events that sub-job s reads, in order"""
+            if a.start:
+                pos = starts[s] if s < len(starts) else 0
+                while True: yield pos % npool; pos += 1
+            else:
+                for fi, e in read_plan(a.seed, s, pool_n, a.read): yield first_of[fi] + e
+
         by = sorted(ev, key=lambda e: order.get(e["event"], 1 << 62)); bad = []; k = 0
         for s, c in enumerate(counts):
-            pos = starts[s] if s < len(starts) else 0
+            it = stream(s)
             for e in by[k:k + c]:
-                want = [pool_ev[(pos + j) % npool] for j in range(len(e["pu_event"]))]
-                if want == e["pu_event"]: e["pos_first"] = pos % npool
+                want = [next(it) for _ in range(len(e["pu_event"]))]
+                if [pool_ev[p] for p in want] == e["pu_event"]: e["pos_first"] = want[0] if want else -1
                 else: bad.append(e["event"])
-                pos += len(e["pu_event"])
             k += c
         ok["pool"] = int(not bad and k == n)
-        if not ok["pool"]: msg.append(f"pool: {len(bad)} of {n} signal events do not hold the pool events of a sequential read from the start positions {starts} (first: events {bad[:8]})")
+        if not ok["pool"]: msg.append(f"pool: {len(bad)} of {n} signal events do not hold the pool events of " + (f"a sequential read from the start positions {starts}" if starts else f"the reading plan '{a.read}' (MultiDetPileup.read_plan)") + f" (first: events {bad[:8]})")
 
     part, failed = a.out + ".part", a.out + ".failed"   # <out> itself only after the checks (see the top)
     for p in (a.out, failed):

@@ -76,6 +76,24 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 # Truth: of the signal event only (--digiSteeringConf StandardSignalOnlyTruth, as the release's MC23 pileup tests).
 # Ignored with ATLAS_STOP_AFTER=sim (no digitisation runs).
 MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"; MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_PILEUP_WORKERS:-}"
+# Reading knobs (NOT physics settings of the detector simulation; they change WHICH pool events an event gets). Both empty by
+# default, and then atlas_chain.sh is byte-identical to the one written before the knobs existed. Ignored without MULTIDET_PILEUP=1.
+#   ATLAS_PILEUP_READ=<mode>        how a digitisation sub-job goes through the pool (atlas/python/MultiDetPileup.py parse_read):
+#                                   empty: in list order from the job's start position (as before).
+#                                   thin:<keep>:<group>   read groups of <group> pool events and skip at random in between, so
+#                                                         that the fraction <keep> of the pool positions is read (0 < keep < 1),
+#                                                         from a start drawn uniformly over the pool; e.g. thin:0.05:1
+#                                   shuffle               the pool files in an order drawn for every sub-job and pass
+#                                   shuffle+thin:<keep>:<group>   both
+#                                   The record tool is told the mode (--read) and checks the record against the same plan.
+#   MULTIDET_PILEUP_MIN_POOL=<n>    the ATLAS digitisation stops with an error if the pool holds fewer than <n> events (the CMS
+#                                   chain does not count its pool and ignores this).
+ATLAS_PILEUP_READ="${ATLAS_PILEUP_READ:-}"; MULTIDET_PILEUP_MIN_POOL="${MULTIDET_PILEUP_MIN_POOL:-}"
+[[ "${ATLAS_PILEUP_READ}" =~ ^(|shuffle|(shuffle\+)?thin:0?\.[0-9]*[1-9][0-9]*:[1-9][0-9]*)$ ]] || { echo "[atlas] ATLAS_PILEUP_READ='${ATLAS_PILEUP_READ}': empty, shuffle, thin:<keep fraction, e.g. 0.05>:<group size> or shuffle+thin:<keep fraction>:<group size>"; exit 1; }
+case "${MULTIDET_PILEUP_MIN_POOL}" in *[!0-9]*) echo "[atlas] MULTIDET_PILEUP_MIN_POOL='${MULTIDET_PILEUP_MIN_POOL}': empty or a number of events"; exit 1;; esac
+PU_READ_SETUP=""; PU_READ_RECORD=""   # text added to the postExec of the digitisation and to the record tool's command
+[ -z "${ATLAS_PILEUP_READ}" ] || { PU_READ_SETUP=", read=\"${ATLAS_PILEUP_READ}\""; PU_READ_RECORD=" --read ${ATLAS_PILEUP_READ}"; }
+[ -z "${MULTIDET_PILEUP_MIN_POOL}" ] || PU_READ_SETUP+=", min_pool=${MULTIDET_PILEUP_MIN_POOL}"
 case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[atlas] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
 case "${ATLAS_PILEUP_WORKERS}" in *[!0-9]*|0) echo "[atlas] ATLAS_PILEUP_WORKERS='${ATLAS_PILEUP_WORKERS}': empty or a positive integer"; exit 1;; esac
 PU_RECO=""; PU_RECORD=""; PU_POOL=""   # text appended to / after the Reco_tf line of atlas_chain.sh; the pool directory to bind
@@ -92,9 +110,9 @@ if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
   PU_RECO=" --inputLowPtMinbiasHitsFile ${PU_FILES} --numberOfLowPtMinBias 98.5 --numberOfHighPtMinBias 0 --jobNumber ${SEED} --skipEvents 0"
   PU_RECO+=" --splitConfig 'HITtoRDO:Campaigns.BeamspotSplitMC23e' --digiSteeringConf StandardSignalOnlyTruth"
   PU_RECO+=" --preExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import random_mu; random_mu(flags, seed=${SEED})'"
-  PU_RECO+=" --postExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import setup; setup(flags, cfg, seed=${SEED})'"
+  PU_RECO+=" --postExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import setup; setup(flags, cfg, seed=${SEED}${PU_READ_SETUP})'"
   [ -z "${ATLAS_PILEUP_WORKERS}" ] || PU_RECO+=" --athenaopts 'HITtoRDO:--nprocs=${ATLAS_PILEUP_WORKERS}'"
-  PU_RECORD=$'\n'"[ -s pileup_record.root ] || { echo \"[atlas] pileup record (atlas/pileup_record.py), \$(date)\"; python \"${REPO}/atlas/pileup_record.py\" --rdo tmp.RDO* --out pileup_record.root --seed ${SEED} --nevents ${NEV} --random-mu --hits HITS.pool.root --pool-dir ${PU_POOL} --pool ${PU_FILES} > log.pileup_record 2>&1 || { echo \"[atlas] pileup record FAILED (see ${OUT}/log.pileup_record)\"; tail -20 log.pileup_record; exit 1; }; grep '^\\[pileup_record\\]' log.pileup_record | sed 's/^/[atlas] /'; }"
+  PU_RECORD=$'\n'"[ -s pileup_record.root ] || { echo \"[atlas] pileup record (atlas/pileup_record.py), \$(date)\"; python \"${REPO}/atlas/pileup_record.py\" --rdo tmp.RDO* --out pileup_record.root --seed ${SEED} --nevents ${NEV} --random-mu --hits HITS.pool.root --pool-dir ${PU_POOL} --pool ${PU_FILES}${PU_READ_RECORD} > log.pileup_record 2>&1 || { echo \"[atlas] pileup record FAILED (see ${OUT}/log.pileup_record)\"; tail -20 log.pileup_record; exit 1; }; grep '^\\[pileup_record\\]' log.pileup_record | sed 's/^/[atlas] /'; }"
 fi
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
