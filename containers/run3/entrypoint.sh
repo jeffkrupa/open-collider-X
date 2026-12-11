@@ -5,6 +5,11 @@
 #   <run> multidet-run3 <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]      (as condor/job.sh)
 #   <run> -e PROCESS=ttbar_13p6TeV -e SEED0=150000 -e FINAL_BASE=/out/ttbar_13p6TeV multidet-run3       (array form)
 #
+# keep and hepmc are written with their names as above (then in either order) or as the values alone in this order, as
+# condor/job.sh takes them: `... /out/seed1 keep=aod hepmc=1` and `... /out/seed1 aod 1` are the same job. Anything else in
+# their place, a seventh argument, a final directory that is neither an absolute path nor an xrootd URL or that cannot be
+# written, or a scratch directory that cannot be written stops the entry point at its start with a message and exit code 2.
+#
 # Array form (no arguments): SEED, or SEED0 + the task index of the scheduler: AWS Batch AWS_BATCH_JOB_ARRAY_INDEX,
 # Kubernetes Indexed Job JOB_COMPLETION_INDEX, Slurm SLURM_ARRAY_TASK_ID, or TASK_INDEX. The seed goes to
 # FINAL_BASE/seed<SEED>; NEVENTS (default 100), KEEP (default min) and HEPMC (default 0) as in slurm/submit.sbatch.
@@ -16,8 +21,9 @@
 # profile that allows them, or a privileged container). Site knobs, none of which changes a physics setting:
 #   MULTIDET_SITE  config/site/<name>/site.env of the repository being run: each NAME=value in it is exported unless NAME
 #                  is already set (e.g. cdn: ATLAS and CMS conditions through the openhtc.io CDN, for hosts without a squid)
-#   SCRATCH_BASE   where the job works (default /scratch if writable, else /tmp): one directory per task under it, removed
-#                  after a successful delivery and kept when the delivery fails (job.sh exit code >= 100)
+#   SCRATCH_BASE   where the job works (default /scratch; exit code 2 if it cannot be written there, no other place is taken
+#                  instead): one directory per task under it, removed after a successful delivery and kept when the delivery
+#                  fails (job.sh exit code >= 100)
 #   MULTIDET_CPUS  cores the job may use (default: the container's CPU quota from cgroups, else nproc). Set it where the
 #                  platform limits CPUs by weight only (AWS Batch vCPUs are CPU shares): nproc then sees the whole host,
 #                  and job.sh runs ATLAS and CMS concurrently with 4 threads each for 8 or more cores, one after the other
@@ -40,7 +46,24 @@ export REPO_TARBALL="${REPO_TARBALL:-${IMG}/repo.tar.gz}"
 [ -s "${REPO_TARBALL}" ] || { echo "[multidet-run3] no repository tarball ${REPO_TARBALL}"; exit 2; }
 from_tar() { tar xzf "${REPO_TARBALL}" -O "./$1" 2>/dev/null || tar xzf "${REPO_TARBALL}" -O "$1" 2>/dev/null; }   # one file of the repository tarball
 
-if [ $# -ge 4 ]; then PROCESS=$1; SEED=$2; NEVENTS=$3; FINAL=$4; KEEP="${5:-${KEEP:-min}}"; HEPMC="${6:-${HEPMC:-0}}"
+USAGE="usage: multidet-run3 <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]   (the values alone, e.g. \`aod 1\`, in this order; no arguments: array form, see the header)"
+bad() { echo "[multidet-run3] $*"; echo "${USAGE}"; exit 2; }
+if [ $# -ge 4 ]; then
+  [ $# -le 6 ] || bad "too many arguments ($#): ${*:7} not understood"
+  PROCESS=$1; SEED=$2; NEVENTS=$3; FINAL=$4
+  # arguments 5 and 6: a value alone is keep in position 5 and hepmc in position 6 (as condor/job.sh takes them); with its
+  # name (keep=..., hepmc=...) either may stand in either position
+  KARG=""; HARG=""; i=5
+  for a in "${@:5:2}"; do
+    case "${a}" in
+      keep=*)  [ -z "${KARG}" ] || bad "keep is given twice (${KARG}, ${a})"; KARG="${a#keep=}"; [ -n "${KARG}" ] || bad "keep= has no value";;
+      hepmc=*) [ -z "${HARG}" ] || bad "hepmc is given twice (${HARG}, ${a})"; HARG="${a#hepmc=}"; [ -n "${HARG}" ] || bad "hepmc= has no value";;
+      *=*) bad "argument ${i} not understood: ${a}";;
+      *) if [ "${i}" = 5 ]; then KARG="${a}"; else [ -z "${HARG}" ] || bad "argument 6 (${a}) stands for hepmc, which is given already (${HARG})"; HARG="${a}"; fi;;
+    esac
+    i=$((i + 1))
+  done
+  KEEP="${KARG:-${KEEP:-min}}"; HEPMC="${HARG:-${HEPMC:-0}}"
 elif [ $# -eq 0 ]; then
   : "${PROCESS:?PROCESS (card name, config/pythia/<card>.cmnd)}"
   if [ -z "${SEED:-}" ]; then
@@ -50,8 +73,39 @@ elif [ $# -eq 0 ]; then
   fi
   FINAL="${FINAL_BASE:?FINAL_BASE (the card directory; the seed goes to FINAL_BASE/seed<SEED>)}/seed${SEED}"
   NEVENTS="${NEVENTS:-100}"; KEEP="${KEEP:-min}"; HEPMC="${HEPMC:-0}"
-else echo "usage: multidet-run3 [<process> <seed> <nevents> <final dir> [keep] [hepmc]]  (none: array form, see the header)"; exit 2
+else echo "${USAGE}"; exit 2
 fi
+# keep and hepmc are checked here: condor/job.sh rejects a bad keep only after the repository is unpacked, and takes any hepmc
+# other than 1 for "no HepMC" without a word (0 and 1 as keep are its old forms of std and all)
+case "${KEEP}" in min|aod|std|all|0|1) ;; *) bad "keep must be min, aod, std or all, not '${KEEP}'";; esac
+case "${HEPMC}" in 0|1) ;; *) bad "hepmc must be 0 or 1, not '${HEPMC}'";; esac
+
+# The two places the job writes are tried now, not after the chain has run.
+# The final directory is first written at the delivery, at the end of the job: one that cannot be written would cost the whole
+# chain. A mounted one is created and written here (the directory itself is removed again if it was not there, so that an
+# empty directory never looks like a result; parents that had to be made stay). An xrootd destination (root://..., or an
+# /eos path where /eos is not mounted) is reached over the network by `deliver` of scripts/common.sh and is not tried here.
+final_writable() {
+  local d="${FINAL}" todo=() x probe
+  while [ ! -d "${d}" ]; do todo=("${d}" "${todo[@]}"); d="$(dirname "${d}")"; done
+  for x in "${todo[@]}"; do mkdir "${x}" 2>/dev/null || [ -d "${x}" ] || return 1; done   # as mkdirp: parallel tasks may make the same parent
+  probe="${FINAL}/.multidet_write_test_$$"
+  if ( : > "${probe}" ) 2>/dev/null; then rm -f "${probe}"; x=0; else x=1; fi
+  [ ${#todo[@]} -eq 0 ] || rmdir "${FINAL}" 2>/dev/null || true
+  return ${x}
+}
+SELINUX_HINT="on a host where SELinux is enforcing the run also needs --security-opt label=disable"
+case "${FINAL}" in
+  root://*|roots://*) ;;
+  /eos/*) if [ -d /eos ] && ! final_writable; then echo "[multidet-run3] ${FINAL} cannot be written as a mounted path: the delivery will go over xrootd"; fi;;
+  /*) final_writable || { echo "[multidet-run3] the final directory ${FINAL} cannot be created or written (as user $(id -u):$(id -g)). Is a writable directory of the host bound there (-v <dir>:${FINAL%/*})? ${SELINUX_HINT}"; exit 2; };;
+  *) bad "the final directory must be an absolute path or an xrootd URL, not '${FINAL}': a relative one would lie in the task's scratch directory, which is removed at the end";;
+esac
+# The scratch directory: no other place is taken in silence when it cannot be written (the job would then fill the container's
+# own file system, or a /tmp of unknown size).
+SCRATCH_BASE="${SCRATCH_BASE:-/scratch}"
+probe="$(mktemp "${SCRATCH_BASE}/.multidet_write_test_XXXXXX" 2>/dev/null)" && rm -f "${probe}" \
+  || { echo "[multidet-run3] the scratch directory ${SCRATCH_BASE} cannot be written (as user $(id -u):$(id -g)). Bind a writable directory of the host there (-v <dir>:/scratch) or name another place with -e SCRATCH_BASE=<dir>; ${SELINUX_HINT}"; exit 2; }
 
 # site knobs from the repository's config/site/<name>/site.env; variables set by the caller win
 if [ -n "${MULTIDET_SITE:-}" ]; then
@@ -115,8 +169,7 @@ CPUS="${MULTIDET_CPUS:-$(cgroup_cpus)}"; CPUS="${CPUS:-$(nproc)}"
 export _CONDOR_JOB_CPUS="${CPUS}"   # job.sh takes its core count from the scheduler's variable; HTCondor's is read first
 
 # scratch: a directory of this task's own, given to job.sh as TMPDIR (it works there and binds it into the chain's images)
-SCRATCH_BASE="${SCRATCH_BASE:-/scratch}"; { [ -d "${SCRATCH_BASE}" ] && [ -w "${SCRATCH_BASE}" ]; } || SCRATCH_BASE=/tmp
-TASKDIR="$(mktemp -d "${SCRATCH_BASE}/multidet_${PROCESS}_seed${SEED}_XXXXXX")"
+TASKDIR="$(mktemp -d "${SCRATCH_BASE}/multidet_${PROCESS}_seed${SEED}_XXXXXX")" || { echo "[multidet-run3] cannot make the task directory in ${SCRATCH_BASE}"; exit 2; }
 unset _CONDOR_SCRATCH_DIR SLURM_TMPDIR; export TMPDIR="${TASKDIR}"
 export USER="${USER:-$(id -un 2>/dev/null || echo multidet)}"
 [ "${MULTIDET_NATIVE:-0}" != 1 ] || export HOME="${TASKDIR}"   # native: the tools run in this userland; what they write to HOME goes with the task directory

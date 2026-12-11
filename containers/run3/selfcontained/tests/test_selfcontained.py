@@ -893,5 +893,87 @@ class BuildSh(unittest.TestCase):
             self.assertFalse([x for x in self.podman_calls(T)[n0:] if x.split()[0] in ("rm", "commit") or x.startswith("run --name")])
 
 
+ENTRYPOINT = os.environ.get("OCX_TEST_ENTRYPOINT", os.path.join(REPO, "containers", "run3", "entrypoint.sh"))
+
+
+class EntryPoint(unittest.TestCase):
+    """containers/run3/entrypoint.sh (review S10) with a repository tarball that holds stand-ins: a config/versions.env that
+    ends the preflight at once, and a condor/job.sh that prints its arguments and "delivers" one file. No chain runs."""
+
+    def run_ep(self, T, *args, env=None, final=None, scratch=None):
+        if not os.path.exists(f"{T}/repo.tar.gz"):
+            for p, text in (("config/versions.env", 'echo "pins of a stand-in"; echo "image /nowhere"; exit 0\n'), ("PROVENANCE", "commit: stand-in\n"),
+                            ("condor/job.sh", 'echo "JOB $*"; echo "JOBTMP ${TMPDIR}"; mkdir -p "$4" && echo x > "$4/result"\n')):
+                os.makedirs(os.path.dirname(f"{T}/repo/{p}"), exist_ok=True); wr(f"{T}/repo/{p}", text)
+            subprocess.run(["tar", "czf", f"{T}/repo.tar.gz", "-C", f"{T}/repo", "."], check=True)
+            os.makedirs(f"{T}/scratch"); os.makedirs(f"{T}/out")
+        e = {k: v for k, v in os.environ.items() if k not in ("KEEP", "HEPMC", "SEED", "SEED0", "PROCESS", "NEVENTS", "FINAL_BASE", "MULTIDET_SITE", "TASK_INDEX")}
+        e.update(REPO_TARBALL=f"{T}/repo.tar.gz", MULTIDET_NATIVE="1", SCRATCH_BASE=scratch or f"{T}/scratch", MULTIDET_CPUS="1")
+        e.update(env or {})
+        lead = ["ttbar", "7", "5", final or f"{T}/out/seed7"] if args != ("ARRAY",) else []
+        r = subprocess.run(["bash", ENTRYPOINT, *lead, *(a for a in args if a != "ARRAY")], capture_output=True, text=True, env=e)
+        job = [l[4:] for l in r.stdout.splitlines() if l.startswith("JOB ")]
+        return r, (job[0] if job else None)
+
+    def test_keep_and_hepmc_with_and_without_their_names(self):
+        with tempfile.TemporaryDirectory() as T:
+            F = f"ttbar 7 5 {T}/out/seed7 "
+            for args, want in (((), "min 0"), (("aod",), "aod 0"), (("std", "1"), "std 1"), (("all", "0"), "all 0"), (("1",), "1 0"), (("0", "1"), "0 1"),   # as before
+                               (("keep=std", "hepmc=1"), "std 1"), (("hepmc=1", "keep=std"), "std 1"), (("std", "hepmc=1"), "std 1"),
+                               (("keep=aod", "1"), "aod 1"), (("keep=aod",), "aod 0"), (("hepmc=1",), "min 1"), (("keep=min", "hepmc=0"), "min 0"), (("", "1"), "min 1")):
+                r, job = self.run_ep(T, *args)
+                self.assertEqual((r.returncode, job), (0, F + want), (args, r.stdout, r.stderr))
+            r, job = self.run_ep(T, env={"KEEP": "aod", "HEPMC": "1"})                       # the environment, when no argument says it
+            self.assertEqual(job, F + "aod 1")
+            r, job = self.run_ep(T, "std", env={"KEEP": "aod", "HEPMC": "1"})
+            self.assertEqual(job, F + "std 1")
+            r, job = self.run_ep(T, "ARRAY", env={"PROCESS": "ttbar", "SEED": "7", "FINAL_BASE": f"{T}/out", "NEVENTS": "5", "KEEP": "std", "HEPMC": "1"})
+            self.assertEqual((r.returncode, job), (0, F + "std 1"), r.stdout + r.stderr)
+            self.assertEqual(os.listdir(f"{T}/scratch"), [])                                 # each task directory was removed
+            self.assertEqual(rd(f"{T}/out/seed7/result"), "x\n")
+
+    def test_anything_else_is_refused_at_the_start(self):
+        with tempfile.TemporaryDirectory() as T:
+            for args, msg in ((("keep=bogus",), "keep must be min, aod, std or all, not 'bogus'"), (("bogus",), "keep must be"), (("std", "2"), "hepmc must be 0 or 1, not '2'"),
+                              (("std", "hepmc=yes"), "hepmc must be 0 or 1, not 'yes'"), (("std", "1", "more"), "too many arguments"), (("keep=std", "keep=aod"), "keep is given twice"),
+                              (("hepmc=1", "hepmc=0"), "hepmc is given twice"), (("hepmc=1", "std"), "stands for hepmc, which is given already"),
+                              (("pileup=200",), "argument 5 not understood: pileup=200"), (("keep=",), "keep= has no value"), (("std", "keep=all"), "keep is given twice")):
+                r, job = self.run_ep(T, *args)
+                self.assertEqual((r.returncode, job), (2, None), (args, r.stdout, r.stderr))
+                self.assertIn(msg, r.stdout, args)
+                self.assertIn("usage: multidet-run3 <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]", r.stdout)
+            r, job = self.run_ep(T, "ARRAY", env={"PROCESS": "ttbar", "SEED": "7", "FINAL_BASE": f"{T}/out", "HEPMC": "true"})
+            self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr)
+            self.assertEqual(os.listdir(f"{T}/scratch"), []); self.assertEqual(os.listdir(f"{T}/out"), [])   # nothing was made
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes everywhere")
+    def test_the_final_directory_and_the_scratch_directory_are_tried_at_the_start(self):
+        with tempfile.TemporaryDirectory() as T:
+            r, job = self.run_ep(T, final=f"{T}/out/a/b/seed7")                             # parents are made
+            self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/a/b/seed7 min 0"), r.stdout + r.stderr)
+            os.makedirs(f"{T}/ro"); os.chmod(f"{T}/ro", 0o555)
+            try:
+                for final in (f"{T}/ro/seed7", f"{T}/ro/x/seed7", f"{T}/ro"):                # cannot be made; cannot be written
+                    r, job = self.run_ep(T, final=final)
+                    self.assertEqual((r.returncode, job), (2, None), (final, r.stdout, r.stderr))
+                    self.assertIn(f"the final directory {final} cannot be created or written", r.stdout)
+                    self.assertIn("--security-opt label=disable", r.stdout)
+                self.assertEqual(os.listdir(f"{T}/ro"), [])
+                r, job = self.run_ep(T, final="out/seed7")                                  # relative: it would lie in the scratch directory
+                self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr)
+                self.assertIn("must be an absolute path or an xrootd URL", r.stdout)
+                # a final directory that is there is left as it is; one that had to be made is not left behind by a refused start
+                r, job = self.run_ep(T, "keep=std", final=f"{T}/out/new/seed8", scratch=f"{T}/ro")
+                self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr)
+                self.assertIn(f"the scratch directory {T}/ro cannot be written", r.stdout)   # before: /tmp was taken without a word
+                self.assertFalse(os.path.exists(f"{T}/out/new/seed8"))
+                r, job = self.run_ep(T, scratch=f"{T}/no-such-directory")
+                self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr)
+            finally:
+                os.chmod(f"{T}/ro", 0o755)
+            r, job = self.run_ep(T, final="root://eos.example//eos/x/seed7")              # xrootd: not tried here (the stand-in job makes a directory of that name)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
