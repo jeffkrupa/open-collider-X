@@ -73,8 +73,10 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 #   MULTIDET_PILEUP_POOL=<dir>  the pool, the same two layouts as atlas/run_atlas.sh accepts: one job directory of
 #                               pileup/build_pool.sh (<dir>/cms/step1_gensim.root; then that file alone is the pool) or a
 #                               directory of them (<dir>/<job>/cms/step1_gensim.root, every such file, in sorted order). On
-#                               local disk (not EOS). Only A-Za-z0-9_./+=- in the path and the file names (no blank, no
-#                               comma: the names are written into cms_chain.sh joined by commas); an empty file is refused.
+#                               local disk (not EOS). Only A-Za-z0-9_./+=- in the path and the file names; an empty file is
+#                               refused. The list is written to <outdir>/pileup_files.txt (one "file:<path>" per line), which
+#                               the step-2 configuration reads: any number of pool files (a pool in files of a few events
+#                               has thousands). cmsDriver.py itself is given the first file only.
 #   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = 64 x SEED on steps 1, 2 and 3. The engine of a module on
 #     stream i is then seeded initialSeed + 64 x SEED + i, and i < CMS_NTHREADS <= 64 (more threads are refused): two jobs
 #     with different seeds share no engine seed of a module, whatever their numbers of threads. (The stride was CMS_NTHREADS:
@@ -107,13 +109,18 @@ if [ "${MULTIDET_PILEUP}" = 1 ]; then
     check_pool_paths cms "$f" || exit 1
     [ -s "$f" ] || { echo "[cms] MULTIDET_PILEUP=1: pool file ${f} is empty"; exit 1; }
   done <<< "${POOL_LIST}"
-  POOL_FILES="$(echo "${POOL_LIST}" | sed 's/^/file:/' | paste -sd, -)"
+  # The pool list goes to the step-2 configuration through a file (pileup_files.txt in the output directory, one "file:<path>" per
+  # line). As ONE argument of cmsDriver.py (--pileup_input a,b,...) it is limited to 131,072 bytes by the kernel: a list of 2,000
+  # pool files failed with "Argument list too long", and a pool in files of a few events has more files than that.
+  POOL_LIST_FILE="${OUT}/pileup_files.txt"; echo "${POOL_LIST}" | sed 's/^/file:/' > "${POOL_LIST_FILE}"
+  ! grep -q '[[:space:]]' "${POOL_LIST_FILE}" || { echo "[cms] MULTIDET_PILEUP=1: blank in a pool file name under ${POOL_DIR}"; exit 1; }
+  POOL_FILES="$(head -1 "${POOL_LIST_FILE}")"   # cmsDriver.py gets the first file; the customise command below puts the whole list in
   [ "${CMS_NTHREADS}" -le 64 ] || { echo "[cms] MULTIDET_PILEUP=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; exit 1; }
   SEED_OFFSET="process.RandomNumberGeneratorService.eventSeedOffset = cms.untracked.uint32($(( 64 * SEED )))"
-  PILEUP_STEP2="--pileup ${CMS_PILEUP_SCENARIO} --pileup_input ${POOL_FILES} --customise_commands \"${SEED_OFFSET}; process.pileupRecord = cms.OutputModule('PoolOutputModule', fileName = cms.untracked.string('file:step2_pileup_record.root'), outputCommands = cms.untracked.vstring('drop *', 'keep CrossingFramePlaybackInfoNew_mix_*_*', 'keep PileupSummaryInfos_addPileupInfo_*_*')); process.pileupRecord_step = cms.EndPath(process.pileupRecord); process.schedule.append(process.pileupRecord_step)\""
+  PILEUP_STEP2="--pileup ${CMS_PILEUP_SCENARIO} --pileup_input ${POOL_FILES} --customise_commands \"${SEED_OFFSET}; process.mix.input.fileNames = cms.untracked.vstring([l.strip() for l in open('${POOL_LIST_FILE}') if l.strip()]); process.pileupRecord = cms.OutputModule('PoolOutputModule', fileName = cms.untracked.string('file:step2_pileup_record.root'), outputCommands = cms.untracked.vstring('drop *', 'keep CrossingFramePlaybackInfoNew_mix_*_*', 'keep PileupSummaryInfos_addPileupInfo_*_*')); process.pileupRecord_step = cms.EndPath(process.pileupRecord); process.schedule.append(process.pileupRecord_step)\""
   RECO_CUSTOMISE="${RECO_CUSTOMISE} --customise_commands \"${SEED_OFFSET}\""
   SEED_OFFSET="; ${SEED_OFFSET}"   # as appended to the --customise_commands of step 1
-  echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(echo "${POOL_FILES}" | tr ',' '\n' | wc -l) pool file(s) in ${POOL_DIR}, eventSeedOffset $(( 64 * SEED ))"
+  echo "[cms] MULTIDET_PILEUP=1: ${CMS_PILEUP_SCENARIO}, $(wc -l < "${POOL_LIST_FILE}") pool file(s) in ${POOL_DIR}, eventSeedOffset $(( 64 * SEED ))"
 fi
 # Pool knob (NOT physics; set by pileup/build_pool.sh). CMS_SIM_SEED_OFFSET=1: step 1 gets the eventSeedOffset described above
 # (64 x SEED; the engines are seeded 65 x SEED + i) and nothing else changes; no mixing. Without it the engines of stream i are

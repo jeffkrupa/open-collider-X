@@ -5,7 +5,8 @@
 #   condor/job.sh <process> <seed> <nevents> <final_output_dir_on_eos> [keep=min|aod|std|all] [hepmc=0|1]
 #
 # keep=min (default): only what analysis needs -- ATLAS DAOD_PHYSLITE (+ pfo_weight.root), CMS NanoAOD, generator provenance
-#                     (card, seed, cross-section, checksums), the chain scripts and CMS configs (every command as run) and the
+#                     (card, seed, cross-section, checksums), the chain scripts and CMS configs (every command as run; with
+#                     pileup also cms/pileup_files.txt, the list of pool files that the step-2 configuration reads) and the
 #                     atlas.log / cms.log step summaries.                                (~0.27 MB/event with hepmc=1)
 # Step logs, commands and job reports (atlas/log.*, cms/log.*, */cmd.*, jobReport.json, gen/gen.log) are delivered only by a
 # job that failed (non-zero exit, so it can be diagnosed) or with KEEP_LOGS=1; in every keep tier. With them: the memory
@@ -95,7 +96,7 @@ fi
 for exp in atlas cms; do
   # always: analysis-level outputs, chain scripts and configs; step logs, commands and job reports when LOGS=1
   cp -f "${OUT}/${exp}"/DAOD_*.pool.root "${OUT}/${exp}"/pflow.root "${OUT}/${exp}"/pfo_weight.root "${OUT}/${exp}"/step4_nano.root "${OUT}/${exp}"/step6_nano.root \
-        "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
+        "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${OUT}/${exp}"/pileup_files.txt "${KEEPDIR}/${exp}/" 2>/dev/null
   # MULTIDET_PILEUP=1: the record of the pool events given to every event (ATLAS pileup_record.root, atlas/pileup_record.py; CMS
   # step2_pileup_record.root, cms/run_cms.sh), every keep level. A chain that ran with pileup and left no record fails the job.
   rec=pileup_record.root; stop="${ATLAS_STOP_AFTER:-}"; [ "${exp}" = cms ] && { rec=step2_pileup_record.root; stop="${CMS_STOP_AFTER:-}"; }
