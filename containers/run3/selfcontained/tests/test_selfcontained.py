@@ -6,7 +6,7 @@
 Each test is one defect found on the first real traces (2026-12-10, .pi/copy_scope_x86_64.md "How the lists were checked"),
 written as a known answer: a few strace lines, or a small tree of files and links, and the exact set that must come out.
 """
-import gzip, importlib.util, io, json, os, subprocess, sys, tempfile, unittest
+import gzip, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SC = os.path.dirname(HERE)
@@ -594,7 +594,9 @@ class BuildSh(unittest.TestCase):
     """build.sh --dry-run with a podman that runs nothing: the commands of a build as it would run them. No image is made,
     nothing under /cvmfs is read (BUILD_TEST_ROOTFS and BUILD_TEST_CVMFS name empty directories)."""
 
-    def inputs(self, T):
+    def inputs(self, T, gb=(0.3, 0.5)):
+        """Lists of two layers (their sizes in GB as summary.txt gives them), a conditions set, a fake podman. A run that is not
+        a dry run needs the free space build.sh asks for with these sizes (below 13 GB): skipped where that is not there."""
         lists, cond = f"{T}/lists", f"{T}/cond"
         for d in (lists, f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions/poolcond", f"{cond}/cms", f"{T}/rootfs", f"{T}/cvmfs/a.test", f"{T}/cvmfs/b.test", f"{T}/store"):
             os.makedirs(d)
@@ -602,10 +604,11 @@ class BuildSh(unittest.TestCase):
         wr(f"{lists}/l1.list", "/cvmfs/a.test/f\n"); wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n")
         wr(f"{lists}/dirs_whole.txt", "# layer\tdir\nl1\t/cvmfs/a.test/whole\ttoy\n"); wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\n")
         wr(f"{lists}/excludes.txt", "# left out\n/cvmfs/left-out.test\n")
-        wr(f"{lists}/summary.txt", "layer               files  symlinks    dirs  traced GB   whole/sibling dirs  known GB  unknown  layer GB\n"
-                                   "l1                      1         0       0       1.00                    1      2.00        0      3.00\n"
-                                   "l2                      1         0       0       5.00                    0      0.00        0      5.00\n"
-                                   "TOTAL                   2         0       0       6.00                    1                  0      8.00\nTOTAL_BYTES 8000000000\n")
+        wr(f"{lists}/summary.txt", "architecture toy; a layer named l1 in the text above the table is not a size: l1 1 2 3 4 5 6 7 999999.00\n"
+                                   "layer               files  symlinks    dirs  traced GB   whole/sibling dirs  known GB  unknown  layer GB\n"
+                                   f"l1                      1         0       0       1.00                    1      2.00        0      {gb[0]:.2f}\n"
+                                   f"l2                      1         0       0       5.00                    0      0.00        0      {gb[1]:.2f}   (a remark of mklist.py)\n"
+                                   f"TOTAL                   2         0       0       6.00                    1                  0      {sum(gb):.2f}\nTOTAL_BYTES {int(sum(gb) * 1e9)}\n")
         wr(f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions/poolcond/PoolFileCatalog.xml", "<catalog/>\n")
         wr(f"{cond}/atlas/setup.sh", 'export CORAL_DBLOOKUP_PATH="/opt/multidet/conditions/atlas"\n'); wr(f"{cond}/atlas/dblookup.xml", "<servicelist/>\n")
         wr(f"{cond}/atlas/poolfiles.txt", ""); wr(f"{cond}/cms/gt.db", "gt\n")
@@ -613,11 +616,13 @@ class BuildSh(unittest.TestCase):
         wr(f"{T}/podman", FAKE_PODMAN); os.chmod(f"{T}/podman", 0o755); wr(f"{T}/images", "")
         return lists, cond
 
-    def build(self, T, *args, dry=False, lists=None, cond=None, env=None):
+    def build(self, T, *args, dry=False, lists=None, cond=None, env=None, space=True):
         """build.sh with the fake podman. Not a dry run unless asked: the stages then run, and call the fake podman."""
         e = dict(os.environ, PODMAN=f"{T}/podman", SHIM_LOG=f"{T}/podman.log", SHIM_IMAGES=f"{T}/images", SHIM_STORE=f"{T}/store",
                  BUILD_TEST_ROOTFS=f"{T}/rootfs", BUILD_TEST_CVMFS=f"{T}/cvmfs", TMPDIR=T)
         e.update(env or {})
+        if not dry and space and shutil.disk_usage(T).free < 13e9:
+            self.skipTest(f"less than 13 GB free at {T}: build.sh would stop at its space check")
         mode = ["--dry-run"] if dry else ["-n", os.uname().nodename.split(".")[0]]
         return subprocess.run(["bash", BUILD_SH, *mode, "-l", lists or f"{T}/lists", "-c", cond or f"{T}/cond", "-w", f"{T}/w", *args],
                               capture_output=True, text=True, env=e)
@@ -771,6 +776,76 @@ class BuildSh(unittest.TestCase):
             r = self.build(T, "-o", f"{T}/out2.tar.zst")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(rd(f"{T}/out2.tar.zst.buildkey").strip(), b["final"].split("-")[-2])
+
+    def test_space_needed(self):
+        """(review S2) While podman commits a layer it holds it four times. A stage needs, beyond what is free now, what this
+        run made before it + 4 x its size; the largest of these + 8 GB must be free on the device of the podman store and of
+        podman's temporary directory. An existing stage image counts nothing. Not enough: exit code 3, nothing imported."""
+        with tempfile.TemporaryDirectory() as T:
+            lists, cond = self.inputs(T, gb=(3.0, 5.0))
+            space = lambda r: [l for l in r.stdout.splitlines() if l.startswith("# space: ")]
+            r = self.dry(T); s = space(r)
+            # base 2 x 2.0; prebuilt 2.0 + 4 x 0.5; l1 2.5 + 4 x 3; l2 5.5 + 4 x 5; final 10.5 + 4 x (a few bytes)
+            self.assertIn("# space: base: 2.0 GB; while it is made, 4.0 GB more than now in the store", s)
+            self.assertIn("# space: l1: 3.0 GB; while it is made, 14.5 GB more than now in the store", s)
+            self.assertIn("# space: l2: 5.0 GB; while it is made, 25.5 GB more than now in the store", s)
+            self.assertIn("# space: final: 0.0 GB; while it is made, 10.5 GB more than now in the store", s)
+            self.assertEqual(len([l for l in s if l.startswith("# space: NEEDED 33.5 GB = peak 25.5 GB at l2 ")]), 1, s)
+            self.assertIn(f"the podman store {T}/store and podman's temporary directory {T}/store are on one device", s[-2])
+            # the archive on the same device: all that was made + half of it = 10.5 + 5.25, below the peak of l2
+            r = self.dry(T, "-o", f"{T}/out.tar.zst"); s = space(r)
+            self.assertTrue([l for l in s if l.startswith("# space: save: the archive, about 5.3 GB, on the device of the store: 15.8 GB more")], s)
+            self.assertTrue([l for l in s if l.startswith("# space: NEEDED 33.5 GB = peak 25.5 GB at l2 ")], s)
+            # base, prebuilt and the first layer exist: the second layer needs 4 x 5
+            n = self.names(r); wr(f"{T}/images", "".join(n[k] + "\n" for k in ("base", "prebuilt", "l1")))
+            s = space(self.dry(T))
+            self.assertIn("# space: l1: its image exists, nothing more needed", s)
+            self.assertTrue([l for l in s if l.startswith("# space: NEEDED 28.0 GB = peak 20.0 GB at l2 ")], s)
+            wr(f"{T}/images", "")
+            # the temporary directory on another device: two of the four copies are there
+            if os.path.isdir("/dev/shm") and os.stat("/dev/shm").st_dev != os.stat(T).st_dev:
+                s = space(self.dry(T, env={"SHIM_TMPD": "/dev/shm"}))
+                self.assertIn("# space: l2: 5.0 GB; while it is made, 15.5 GB more than now in the store and 10.0 GB in the temporary directory", s)
+                self.assertTrue([l for l in s if l.startswith(f"# space: NEEDED 23.5 GB in the podman store {T}/store (peak 15.5 GB at l2") and
+                                 "and 18.0 GB in podman's temporary directory /dev/shm" in l], s)
+            # a layer for which the disk is too small: the dry run says so, a real run stops before the import
+            lists, cond = None, None
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T, gb=(3.0, 999999.0))
+            r = self.dry(T)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("# NOT ENOUGH SPACE: 4000009.5 GB needed", r.stdout)                # 5.5 + 4 x 999999 + 8
+            self.assertIn("(dry run: a real run would stop here)", r.stdout)
+            r = self.build(T, space=False)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            self.assertFalse([c for c in self.podman_calls(T) if c.split()[0] in ("import", "run", "commit")])
+            # no size for a layer in summary.txt: no check is possible, a real run of the layers stops
+            wr(f"{T}/lists/summary.txt", "TOTAL_BYTES 8\n")
+            r = self.build(T, space=False)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("summary.txt has no size for the layer(s) l1 l2", r.stderr)
+
+    def test_inputs_on_a_disk_of_this_node(self):
+        """(review N5) build.sh measured the conditions set with du at every call, also on EOS. The set, the lists and the work
+        directory are bound into the containers of the build: a real run wants them on a local disk (exit code 2), and nothing
+        of a set on EOS is read or measured (the path given here does not exist: any access would show as a changed key)."""
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T)
+            r = self.dry(T, cond="/eos/no-such-instance/cond")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("-c /eos/no-such-instance/cond is not on a disk of this node; a real run of the stage(s) final would stop", r.stdout)
+            self.assertIn("# space: the conditions set is not on a disk of this node and is not measured: 2.5 GB taken for it", r.stdout)
+            self.assertNotIn("is not a verified conditions set", r.stdout)
+            n0 = len(self.podman_calls(T))
+            r = self.build(T, "final", cond="/eos/no-such-instance/cond")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("-c /eos/no-such-instance/cond is not on a disk of this node", r.stderr)
+            r = self.build(T, "base", "layers", "-w", "/afs/no-such-cell/w")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("-w /afs/no-such-cell/w is not on a disk of this node", r.stderr)
+            self.assertEqual(self.podman_calls(T)[n0:], [])                                    # both stopped before any call of podman
+            r = self.build(T, "base", cond="/eos/no-such-instance/cond")                  # the base stage binds none of them
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_failed_commit_does_not_copy_the_layer_again(self):
         """(review S8) The commit of a layer fails (disk full, a kill) after the script in the container has copied everything:

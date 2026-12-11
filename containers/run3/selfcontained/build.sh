@@ -4,9 +4,13 @@
 #   containers/run3/selfcontained/build.sh --dry-run -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #   containers/run3/selfcontained/build.sh -n lxplus988 -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #
-#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build holds ~36 GB in the
-#               podman store of that node (design 5: lxplus988 /tmp has 50 GB, check it), so name it and run it in tmux
-#   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt)
+#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build needs about 65 GB
+#               free on the disk of that node that holds the podman store and podman's temporary directory (x86_64 lists; 70 GB
+#               with the archive on the same disk). The script computes the number from the lists, prints it (lines "space:")
+#               and stops with exit code 3 if it is not free; --dry-run prints it too. So name the node and run it in tmux.
+#   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt,
+#               summary.txt). LISTDIR, CONDDIR and WORKDIR must be on a disk of this node, not on EOS or AFS: they are bound into
+#               the containers of the build (a real run stops with exit code 2 otherwise; nothing under them is measured there).
 #   -c CONDDIR  a verified set of conditions.sh (it has SHA256SUMS), written for prefix /opt/multidet/conditions. Its atlas/, cms/,
 #               inventory/, SUMMARY.txt and SHA256SUMS go to /opt/multidet/conditions in the image, except the staged ATLAS POOL
 #               payload files and their catalog, atlas/atlas-condb.cern.ch/: they go to /cvmfs/atlas-condb.cern.ch/, where the
@@ -101,7 +105,7 @@ doit() {   # print the command; run it unless --dry-run (bash -o pipefail -c, so
 have_image() { "${PODMAN}" image exists "$1" 2>/dev/null; }
 tag_exists() { if [ "${DRY}" = 1 ] && ! command -v "${PODMAN}" >/dev/null 2>&1; then return 1; fi; have_image "$1"; }
 
-# ---- sizes of the lists and the free-space check ----------------------------------------------------------------------
+# ---- what is built from what -------------------------------------------------------------------------------------------------
 say "commit ${COMMIT} (${C7}); arch ${LARCH}/${ARCH}; rootfs ${ROOTFS}"
 [ "${NAME}" = multidet ] || say "TEST BUILD (BUILD_TEST_ROOTFS / BUILD_TEST_CVMFS are set): rootfs ${ROOTFS}, ${CVMFS} stands for /cvmfs, images ${NAME}-*"
 say "lists in ${LISTS} (mklist.py summary follows)"; sed 's/^/#   /' "${LISTS}/summary.txt" 2>/dev/null || true
@@ -110,17 +114,25 @@ for l in "${LAYERS[@]}"; do
   nw=$(awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_whole.txt" | wc -l); ns=$(awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_siblings.txt" | wc -l)
   say "layer ${l}: ${nl} list entries, ${nw} whole directories, ${ns} sibling directories"
 done
-LISTED=$(sed -n 's/^TOTAL_BYTES //p' "${LISTS}/summary.txt" | tail -1); LISTED="${LISTED:-0}"
-COND_B=$(du -sb "${COND}" 2>/dev/null | cut -f1 || true); COND_B="${COND_B:-0}"
-NEED=$(( LISTED + COND_B + 3000000000 + 6000000000 + 3000000000 ))     # lists + conditions + rootfs 3 + unknown-size dirs 3 + commit/prebuilt slack 6 (GB)
-free_of() { df -B1 --output=avail "$1" 2>/dev/null | tail -1 | tr -d ' '; }
-GRAPH="$("${PODMAN}" info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo "${W}")"
-say "space: need about $((NEED / 1000000000)) GB in the podman store ${GRAPH} (lists ${LISTED} B + conditions ${COND_B} B + 12 GB slack)"
-FREE="$(free_of "${GRAPH}")"; FREE="${FREE:-0}"
-if [ "${FREE}" -lt "${NEED}" ]; then
-  say "NOT ENOUGH SPACE: $((FREE / 1000000000)) GB free in ${GRAPH}, $((NEED / 1000000000)) GB needed. Use another node (check its /tmp first) or free space."
-  [ "${DRY}" = 1 ] && say "(dry run: a real run would stop here)" || exit 3
-else say "free in ${GRAPH}: $((FREE / 1000000000)) GB: enough"; fi
+
+# ---- the lists, the conditions set and the work directory are on a disk of this node -------------------------------------
+# They are bound into the containers of the build, and the conditions set is measured with du: neither is done on EOS or AFS.
+# is_local <path>: /eos, /afs and /cvmfs are decided by the name alone (the path is not touched); for any other path the type of
+# the file system of the path, or of its nearest parent that exists (a link into EOS is seen there).
+nearest() { local p="$1"; while [ ! -e "$p" ] && [ "$p" != / ] && [ "$p" != . ]; do p="$(dirname "$p")"; done; echo "$p"; }
+is_local() {
+  case "$1" in /eos|/eos/*|/afs|/afs/*|/cvmfs|/cvmfs/*) return 1;; esac
+  case "$(df --output=fstype "$(nearest "$1")" 2>/dev/null | tail -1)" in fuse*|afs|nfs*|cvmfs|autofs|ceph|lustre|gpfs|cifs|smb*|9p) return 1;; esac
+  return 0
+}
+COND_LOCAL=1
+for x in "-c:${COND}:final" "-l:${LISTS}:layers" "-w:${W}:prebuilt layers final"; do
+  opt="${x%%:*}"; rest="${x#*:}"; p="${rest%%:*}"; used=0; for s in ${rest#*:}; do ! has_stage "$s" || used=1; done
+  is_local "$p" && continue
+  [ "${opt}" != -c ] || COND_LOCAL=0
+  if [ "${DRY}" = 1 ]; then say "(dry run: ${opt} ${p} is not on a disk of this node; a real run of the stage(s) ${rest#*:} would stop: copy it to a local disk, e.g. under /tmp/${USER:-you})"
+  elif [ "${used}" = 1 ]; then echo "build.sh: ${opt} ${p} is not on a disk of this node (EOS, AFS or another network file system). It is bound into the containers of the build: copy it to a local disk, e.g. under /tmp/${USER:-you}, and name that copy" >&2; exit 2; fi
+done
 
 # ---- the repositories the lists name must mount (exit 4), before anything is imported or copied --------------------------
 REPOS=(); while IFS= read -r r; do REPOS+=("$r"); done < <(
@@ -268,8 +280,11 @@ for l in "${LAYERS[@]}"; do
   LAYER_TAGS+=("${NAME}-stage:${l}-${k}-${ARCH}"); LAYER_CTRS+=("${NAME}-build-${l}-${k}")
 done
 FINAL_CONFIG="--change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]'"
-KEY_FINAL="$( { echo "${k} ${COMMIT}"; for f in SHA256SUMS atlas/dblookup.xml atlas/setup.sh; do echo "$f"; cat "${COND}/$f" 2>/dev/null || echo "(not there)"; done
-                excl_paths; echo "${FINAL_CONFIG}"; final_script; } | key)"
+cond_id() {   # what names the conditions set: its checksum file and the two files that file does not cover. Nothing is read of a set that is not on a local disk.
+  [ "${COND_LOCAL}" = 1 ] || { echo "not on a disk of this node: ${COND}"; return 0; }
+  local f; for f in SHA256SUMS atlas/dblookup.xml atlas/setup.sh; do echo "$f"; cat "${COND}/$f" 2>/dev/null || echo "(not there)"; done
+}
+KEY_FINAL="$( { echo "${k} ${COMMIT}"; cond_id; excl_paths; echo "${FINAL_CONFIG}"; final_script; } | key)"
 FINAL_STAGE="${NAME}-stage:final-${KEY_FINAL}-${ARCH}"
 say "keys: base ${KEY_BASE}, prebuilt ${KEY_PRE}, last layer ${k}, final ${KEY_FINAL} (the image ${FINAL_TAG} of this build is ${FINAL_STAGE})"
 if command -v "${PODMAN}" >/dev/null 2>&1; then   # stage images of other lists, conditions or commits: never reused, but they take space
@@ -277,6 +292,79 @@ if command -v "${PODMAN}" >/dev/null 2>&1; then   # stage images of other lists,
   [ -z "${OLD}" ] || say "stage images in the store that this build does not use (made from other lists, conditions or commit; remove them with podman rmi when they are not wanted): ${OLD}"
   OLD="$("${PODMAN}" ps -a --format '{{.Names}}' 2>/dev/null | grep -E "^${NAME}-build-" | grep -vxF -e "${NAME}-build-prebuilt-${KEY_PRE}" -e "${NAME}-build-final-${KEY_FINAL}" $(printf -- '-e %s ' ${LAYER_CTRS[@]+"${LAYER_CTRS[@]}"}) | tr '\n' ' ' || true)"
   [ -z "${OLD}" ] || say "containers of other builds in the store (each holds what its stage had copied; remove them with podman rm when they are not wanted): ${OLD}"
+fi
+
+# ---- free space (exit 3), before anything is imported or copied -----------------------------------------------------------
+# Measured on lxplus988 with a 300 MB toy layer (review of 2026-12-11, S2): while `podman commit` runs, the new layer is held
+# four times: the container's upper directory and the new layer in the store (graph root), and two copies in podman's temporary
+# directory (buildah*/layer, container_images_storage*). After the commit it is held twice, after `podman rm` once.
+# So the space a stage needs beyond what is free now is: the stages this run has made before it + 4 x its own size.
+# The largest of these over the stages that this run makes (an existing stage image is in the store already and counts
+# nothing), plus a margin, must be free. That the factor 4 holds for a layer of 12.8 GB is assumed, not measured.
+# Sizes: base 2.0 GB (the rootfs, 1.97 GB; its import is counted twice, the stream and the layer: assumed), prebuilt 0.5 GB
+# (assumed), each layer its "layer GB" of summary.txt, final the conditions set (du, the set is on a local disk), the archive
+# of the save stage half of the image (assumed for zstd). Margin 8 GB: 3 for the directories whose size the lists do not know
+# (509 in the x86_64 lists), 5 for everything assumed here.
+GBYTES=1000000000; MARGIN=$((8 * GBYTES)); BASE_B=$((2 * GBYTES)); PRE_B=$((GBYTES / 2))
+gb() { awk -v b="$1" 'BEGIN {printf "%.1f", b / 1e9}'; }
+free_of() { df -B1 --output=avail "$(nearest "$1")" 2>/dev/null | tail -1 | tr -d ' '; }
+dev_of() { stat -c %d "$(nearest "$1")" 2>/dev/null || echo unknown; }
+if [ "${COND_LOCAL}" = 1 ]; then
+  COND_B=$( { for f in atlas cms inventory SUMMARY.txt SHA256SUMS; do [ ! -e "${COND}/$f" ] || du -sb "${COND}/$f"; done; } | awk '{s += $1} END {printf "%d", s}')
+else COND_B=$((5 * GBYTES / 2)); say "space: the conditions set is not on a disk of this node and is not measured: 2.5 GB taken for it"; fi
+STG=(base prebuilt); SZ=("${BASE_B}" "${PRE_B}"); TG=("${BASE_TAG}" "${PRE_TAG}"); RQ=(base prebuilt); NOSIZE=""
+for i in "${!LAYERS[@]}"; do
+  b="$(awk -v l="${LAYERS[$i]}" '$1 == "layer" && $NF == "GB" {t = 1; next} $1 == "TOTAL" {t = 0} t && $1 == l && $9 ~ /^[0-9.]+$/ {printf "%d", $9 * 1e9; exit}' "${LISTS}/summary.txt" 2>/dev/null || true)"
+  [ -n "$b" ] || { NOSIZE="${NOSIZE} ${LAYERS[$i]}"; b=0; }
+  STG+=("${LAYERS[$i]}"); SZ+=("$b"); TG+=("${LAYER_TAGS[$i]}"); RQ+=(layers)
+done
+STG+=(final); SZ+=("${COND_B}"); TG+=("${FINAL_STAGE}"); RQ+=(final)
+if [ -n "${NOSIZE}" ]; then
+  say "space: summary.txt of the lists has no size (column \"layer GB\") for:${NOSIZE}. The space check cannot be made."
+  [ "${DRY}" = 1 ] || ! has_stage layers || { echo "build.sh: ${LISTS}/summary.txt has no size for the layer(s)${NOSIZE}" >&2; exit 2; }
+fi
+GRAPH="$("${PODMAN}" info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo "${W}")"
+TMPD="$("${PODMAN}" info --format '{{.Store.ImageCopyTmpDir}}' 2>/dev/null || true)"; TMPD="${TMPD:-${TMPDIR:-/var/tmp}}"
+ONE=1; [ "$(dev_of "${GRAPH}")" = "$(dev_of "${TMPD}")" ] || ONE=0
+ADDED=0; PEAK=0; PEAK_AT=""; PEAK_T=0; TOTAL_B=0
+for i in "${!STG[@]}"; do
+  b="${SZ[$i]}"; TOTAL_B=$((TOTAL_B + b))
+  if ! has_stage "${RQ[$i]}"; then continue; fi
+  if tag_exists "${TG[$i]}"; then say "space: ${STG[$i]}: its image exists, nothing more needed"; continue; fi
+  f=4; [ "${STG[$i]}" != base ] || f=2
+  g=$((ADDED + f * b)); t=0; [ "${ONE}" = 1 ] || { g=$((ADDED + f * b / 2)); t=$((f * b / 2)); }
+  say "space: ${STG[$i]}: $(gb "$b") GB; while it is made, $(gb "$g") GB more than now in the store$([ "${ONE}" = 1 ] || echo " and $(gb "$t") GB in the temporary directory")"
+  [ "$g" -le "${PEAK}" ] || { PEAK="$g"; PEAK_AT="${STG[$i]}"; }
+  [ "$t" -le "${PEAK_T}" ] || PEAK_T="$t"
+  ADDED=$((ADDED + b))
+done
+if has_stage save && [ -n "${OUT}" ] && [ ! -s "${OUT}" ]; then
+  ARCHIVE_B=$((TOTAL_B / 2))
+  if ! is_local "${OUT}"; then say "space: the archive, about $(gb "${ARCHIVE_B}") GB, goes to ${OUT}, which is not on a disk of this node: the space there is not checked"
+  elif [ "$(dev_of "${OUT}")" = "$(dev_of "${GRAPH}")" ]; then
+    g=$((ADDED + ARCHIVE_B)); say "space: save: the archive, about $(gb "${ARCHIVE_B}") GB, on the device of the store: $(gb "$g") GB more than now"
+    [ "$g" -le "${PEAK}" ] || { PEAK="$g"; PEAK_AT="save"; }
+  else
+    FREE_O="$(free_of "${OUT}")"; FREE_O="${FREE_O:-0}"
+    if [ "${FREE_O}" -lt "${ARCHIVE_B}" ]; then
+      say "NOT ENOUGH SPACE for the archive: about $(gb "${ARCHIVE_B}") GB needed at ${OUT}, $(gb "${FREE_O}") GB free"; [ "${DRY}" = 1 ] && say "(dry run: a real run would stop here)" || exit 3
+    else say "space: save: the archive, about $(gb "${ARCHIVE_B}") GB, at ${OUT}: $(gb "${FREE_O}") GB free there: enough"; fi
+  fi
+fi
+space_check() {   # <bytes needed beyond the margin> <path> <what>
+  local need=$(( $1 + MARGIN )) free; free="$(free_of "$2")"; free="${free:-0}"
+  if [ "${free}" -lt "${need}" ]; then
+    say "NOT ENOUGH SPACE: $(gb "${need}") GB needed, $(gb "${free}") GB free on the device of $3 $2. Free space there or use another node (check its /tmp first)."
+    [ "${DRY}" = 1 ] && say "(dry run: a real run would stop here)" || exit 3
+  else say "space: $(gb "${need}") GB needed, $(gb "${free}") GB free on the device of $3 $2: enough"; fi
+}
+if [ "${PEAK}" = 0 ]; then say "space: no stage image to make, nothing needed"
+elif [ "${ONE}" = 1 ]; then
+  say "space: NEEDED $(gb $((PEAK + MARGIN))) GB = peak $(gb "${PEAK}") GB at ${PEAK_AT} (the largest of the lines above: the stages made before + 4 x the stage) + margin $(gb "${MARGIN}") GB; the podman store ${GRAPH} and podman's temporary directory ${TMPD} are on one device"
+  space_check "${PEAK}" "${GRAPH}" "the podman store and the temporary directory"
+else
+  say "space: NEEDED $(gb $((PEAK + MARGIN))) GB in the podman store ${GRAPH} (peak $(gb "${PEAK}") GB at ${PEAK_AT}, the largest of the lines above: the stages made before + 2 x the stage) and $(gb $((PEAK_T + MARGIN))) GB in podman's temporary directory ${TMPD} (2 x the largest stage), each with a margin of $(gb "${MARGIN}") GB; they are on different devices, and which copies lie where is taken from the measurement on one device"
+  space_check "${PEAK}" "${GRAPH}" "the podman store"; space_check "${PEAK_T}" "${TMPD}" "podman's temporary directory"
 fi
 
 # stage_container <container> <image to make> <options of the commit> <arguments of podman run after --name <container>>
@@ -346,7 +434,7 @@ fi
 
 if has_stage final; then
   say "stage final: conditions from ${COND} and the repository tarball of ${C7} -> ${FINAL_STAGE}, which gets the name ${FINAL_TAG}"
-  { [ -s "${COND}/SHA256SUMS" ] && [ -s "${COND}/atlas/setup.sh" ]; } || { say "${COND} is not a verified conditions set (no SHA256SUMS or no atlas/setup.sh): make it with conditions.sh"; [ "${DRY}" = 1 ] || exit 2; }
+  [ "${COND_LOCAL}" = 0 ] || { [ -s "${COND}/SHA256SUMS" ] && [ -s "${COND}/atlas/setup.sh" ]; } || { say "${COND} is not a verified conditions set (no SHA256SUMS or no atlas/setup.sh): make it with conditions.sh"; [ "${DRY}" = 1 ] || exit 2; }
   if tag_exists "${FINAL_STAGE}"; then say "skip: ${FINAL_STAGE} exists"
   else
     CTX="${W}/ctx"
