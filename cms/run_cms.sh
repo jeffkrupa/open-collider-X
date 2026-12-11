@@ -126,6 +126,9 @@ if [ "${CMS_SIM_SEED_OFFSET}" = 1 ] && [ -z "${SEED_OFFSET}" ]; then
   echo "[cms] CMS_SIM_SEED_OFFSET=1: eventSeedOffset $(( 64 * SEED )) on step 1"
 fi
 
+# In cms_chain.sh a step that fails removes its output files (step<n>_*.root, on scratch and in the output directory) before it
+# exits: cmsRun closes them properly on an exception, with the events done so far, and a rerun in the same directory would take
+# them for a finished step (seen: a failed step 2, then a rerun with exit status 0 and an empty NanoAOD).
 cat > "${OUT}/cms_chain.sh" <<INNER
 #!/bin/bash
 set -eo pipefail
@@ -144,7 +147,7 @@ echo "[cms] \$CMSSW_VERSION (\$SCRAM_ARCH) on \$(hostname), \$(date); scratch \$
 ln -sf "${HEPMC}" ./events.hepmc          # hepmc_customise.py reads file:events.hepmc from the CWD (plain ASCII read, fine on EOS)
 COMMON="--conditions ${CMS_CONDITIONS} --era ${CMS_ERA} --geometry DB:Extended --mc -n ${NEV} --nThreads ${CMS_NTHREADS} --no_exec${LOCAL_COND}"
 
-step() { local name=\$1; shift; echo "[cms] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[cms] \$name FAILED (see ${OUT}/log.\$name)"; grep -B2 -A12 -m1 "Exception\|Fatal\|Error" "log.\$name" | head -40; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[cms] \$name /"; }
+step() { local name=\$1; shift; echo "[cms] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[cms] \$name FAILED (see ${OUT}/log.\$name)"; rm -f step\${name%%_*}_*.root "${OUT}"/step\${name%%_*}_*.root; echo "[cms] \$name: its output files step\${name%%_*}_*.root are removed"; grep -B2 -A12 -m1 "Exception\|Fatal\|Error" "log.\$name" | head -40; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[cms] \$name /"; }
 
 if [ ! -s step1_gensim.root ]; then
   cmsDriver.py SingleMuPt10_pythia8_cfi -s GEN,SIM \$COMMON --beamspot ${CMS_BEAMSPOT} \\
