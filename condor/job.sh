@@ -93,9 +93,12 @@ for exp in atlas cms; do
   # always: analysis-level outputs, chain scripts and configs; step logs, commands and job reports when LOGS=1
   cp -f "${OUT}/${exp}"/DAOD_*.pool.root "${OUT}/${exp}"/pflow.root "${OUT}/${exp}"/pfo_weight.root "${OUT}/${exp}"/step4_nano.root "${OUT}/${exp}"/step6_nano.root \
         "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
-  cp -f "${OUT}/${exp}"/step2_pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, CMS: which pool events each event was given (cms/run_cms.sh); every keep level
+  # MULTIDET_PILEUP=1: the record of the pool events given to every event (ATLAS pileup_record.root, atlas/pileup_record.py; CMS
+  # step2_pileup_record.root, cms/run_cms.sh), every keep level. A chain that ran with pileup and left no record fails the job.
+  rec=pileup_record.root; stop="${ATLAS_STOP_AFTER:-}"; [ "${exp}" = cms ] && { rec=step2_pileup_record.root; stop="${CMS_STOP_AFTER:-}"; }
+  cp -f "${OUT}/${exp}/${rec}" "${KEEPDIR}/${exp}/" 2>/dev/null || [ "${MULTIDET_PILEUP:-0}" != 1 ] || [ "${stop}" = sim ] || [[ " ${JOB_STEPS:-gen atlas cms} " != *" ${exp} "* ]] \
+    || { echo "[job] MULTIDET_PILEUP=1: no ${exp}/${rec}, the record of the pileup of this job"; [ "${rc}" = 0 ] && rc=1; LOGS=1; }
   [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${OUT}/${exp}"/prmon.summary.*.json "${OUT}/${exp}"/prmon.full.* "${KEEPDIR}/${exp}/" 2>/dev/null
-  cp -f "${OUT}/${exp}"/pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, ATLAS: the pool events of every signal event (atlas/pileup_record.py); every keep level
   if [ "${KEEP}" = aod ]; then
     a=AOD.pool.root; [ "${exp}" = cms ] && a=step3_reco.root   # CMS: the AODSIM (CMS_WRITE_AODSIM=1 above), not the MiniAOD
     cp -f "${OUT}/${exp}/${a}" "${KEEPDIR}/${exp}/" 2>/dev/null || { echo "[job] keep=aod: no ${exp}/${a}"; [ "${rc}" = 0 ] && rc=1; }
