@@ -109,17 +109,23 @@ Off by default. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, 
 - **Checked at the start** (entry point, `condor/job.sh`, `run_all.sh`: `check_pileup` in `scripts/common.sh`; exit code 2,
   nothing runs): the switch is 0 or 1; with 1, the pool directory is readable and holds non-empty pool files of each
   experiment that runs, `CMS_NTHREADS` is at most 64, and the pool limits below hold.
-- **Pool limits and reading** (defaults with pileup on): `MULTIDET_PILEUP_MIN_POOL=4000` (ATLAS events),
-  `CMS_PILEUP_MIN_POOL=1500` (CMS events), `CMS_PILEUP_MAX_FILE_EVENTS=5` (events per CMS file: the CMS mixer reads a
-  file's events together), `ATLAS_PILEUP_READ=thin:0.1:1` (each ATLAS sub-job reads a random tenth of the pool positions).
-  Values from `ocx-build/pool_reuse/pool_reuse.md` sections 4 and 8. They are read from the `pool_manifest.txt` that
-  `pileup/build_pool.sh` and `pileup/split_cms_pool.sh` write next to the pool files, without opening them; for a pool
-  without one, `pileup/pool_manifest.sh <pool>` writes it; until then a job with a limit set is refused at the start (exit
-  code 2), as is a pool with a file that its manifest does not list or lists with another size. For a
-  test with a small pool: `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`;
-  `-e ATLAS_PILEUP_READ=seq` reads the ATLAS pool in sequence, as before. The four defaults come from one commit
-  ("Pileup on: default ATLAS thinned reading and pool limits ..."); `git revert` of it restores sequential reading and no
-  limits, and changes nothing for jobs without pileup.
+- **Pool limits and reading.** `MULTIDET_PILEUP_MIN_POOL=<n>` (ATLAS events), `CMS_PILEUP_MIN_POOL=<n>` (CMS events),
+  `CMS_PILEUP_MAX_FILE_EVENTS=<n>` (events per CMS file: the CMS mixer reads a file's events together); empty or 0: no
+  check. `ATLAS_PILEUP_READ` (`seq`: the ATLAS pool in sequence; `thin:<fraction>:<seed>`: each ATLAS sub-job reads a
+  random part of the pool positions). The limits are read from the `pool_manifest.txt` that `pileup/build_pool.sh` and
+  `pileup/split_cms_pool.sh` write next to the pool files, without opening them; for a pool without one,
+  `pileup/pool_manifest.sh <pool>` writes it; until then a job with a limit set is refused at the start (exit code 2), as
+  is a pool with a file that its manifest does not list or lists with another size. The pool files are read once per job
+  (`scripts/common.sh` `pool_mark`).
+- **Defaults of a pileup job**, with commit "Pileup on: default change for pileup-on jobs only, drop with `git revert`:
+  ATLAS thinned reading and pool limits" applied (it is droppable with `git revert`): `MULTIDET_PILEUP_MIN_POOL=4000`,
+  `CMS_PILEUP_MIN_POOL=1500`, `CMS_PILEUP_MAX_FILE_EVENTS=5`, `ATLAS_PILEUP_READ=thin:0.1:1` (a random tenth of the pool
+  positions per ATLAS sub-job); values from `ocx-build/pool_reuse/pool_reuse.md` sections 4 and 8. Set only with
+  `MULTIDET_PILEUP=1`; an empty value means the default. For a test with a small pool:
+  `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`; `-e ATLAS_PILEUP_READ=seq`
+  reads the ATLAS pool in sequence. Without that commit (reverted): sequential reading and no limits. Jobs without pileup
+  are the same either way. Lines it touched were edited since, so the revert stops with conflicts: keep the newer lines
+  without the four defaults (`ocx-build/review_pileup2/fixes_flip2.md`, "Dropping the defaults").
 - **Memory.** About 14.5 GiB for a job of 8 cores (lxplus9110, 200 ttbar events, test pool: ATLAS digitisation 14.4 GiB
   summed over its 4 worker processes, whole job 14.7 GiB; `ocx-build/pileup200/pileup200_results.md`; 14.2 GiB in a
   rerun, `ocx-build/pileup200/rerun_merged.md`). `ATLAS_PILEUP_WORKERS=<n>` sets the number of digitisation worker

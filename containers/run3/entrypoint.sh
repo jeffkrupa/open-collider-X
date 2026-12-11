@@ -9,7 +9,8 @@
 # keep and hepmc are written with their names as above (then in either order) or as the values alone in this order, as
 # condor/job.sh takes them: `... /out/seed1 keep=aod hepmc=1` and `... /out/seed1 aod 1` are the same job. Anything else in
 # their place, a seventh argument, a final directory that is neither an absolute path nor an xrootd URL or that cannot be
-# written, or a scratch directory that cannot be written stops the entry point at its start with a message and exit code 2.
+# written, a scratch directory that cannot be written, or a pileup switch or pool refused (scripts/common.sh check_pileup:
+# MULTIDET_PILEUP, MULTIDET_PILEUP_POOL, the pool limits) stops the entry point at its start with a message and exit code 2.
 #
 # Array form (no arguments): SEED, or SEED0 + the task index of the scheduler: AWS Batch AWS_BATCH_JOB_ARRAY_INDEX,
 # Kubernetes Indexed Job JOB_COMPLETION_INDEX, Slurm SLURM_ARRAY_TASK_ID, or TASK_INDEX. The seed goes to

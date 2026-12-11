@@ -59,6 +59,9 @@ else echo "[job] no repo.tar.gz and no usable REPO"; exit 1; fi
 export TMPDIR="${SCRATCH}" CMS_WORK_AREA="${CMS_WORK_AREA:-${SCRATCH}/cmswork}"   # a CMS_WORK_AREA set by the caller (built beforehand: self-contained image) is used and left in place
 [ "${KEEP}" = aod ] && export CMS_WRITE_AODSIM=1   # the CMS AODSIM is only written on request (cms/run_cms.sh); keep=aod needs it
 source "${REPO}/scripts/common.sh"
+# with JOB_STEPS the chain runs with all cores (below): exported before the check, so that its CMS_NTHREADS limit (64) refuses
+# a larger node here and not only in run_all.sh, after which the job would still run QA and deliver
+[ -z "${JOB_STEPS:-}" ] || export ATLAS_NTHREADS="${CPUS}" CMS_NTHREADS="${CPUS}"
 # the pileup switch and pool (scripts/common.sh check_pileup), here because with < 8 cores the CMS chain starts only after the
 # ATLAS chain: a refused setting stops the job now, exit status 2, nothing delivered (run_all.sh checks again)
 check_pileup job "${JOB_STEPS:-gen atlas cms}" || exit 2
@@ -68,8 +71,7 @@ OUT="${SCRATCH}/${PROC}_seed${SEED}_n${NEV}"
 # JOB_STEPS overrides the step selection for alternate productions (e.g. "gen delphes" for the Delphes fast-sim
 # baseline, which regenerates the HepMC and overlays pile-up from the full-sim twin); default keeps gen+atlas+cms.
 rc=0; MODE=concurrent
-if [ -n "${JOB_STEPS:-}" ]; then MODE="JOB_STEPS=${JOB_STEPS}"
-  export ATLAS_NTHREADS="${CPUS}" CMS_NTHREADS="${CPUS}"
+if [ -n "${JOB_STEPS:-}" ]; then MODE="JOB_STEPS=${JOB_STEPS}"   # ATLAS_NTHREADS, CMS_NTHREADS: exported above
   STEPS="${JOB_STEPS}" "${REPO}/run_all.sh" "${PROC}" "${SEED}" "${NEV}" "${OUT}" || rc=$?
 elif [ "${CPUS}" -lt 8 ]; then MODE=sequential
   export ATLAS_NTHREADS="${CPUS}" CMS_NTHREADS="${CPUS}"

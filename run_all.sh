@@ -13,7 +13,8 @@
 # run in parallel (they are independent given the HepMC file). Set STEPS to restrict, e.g.
 #   STEPS="gen cms" ./run_all.sh ...                    # only CMS
 #
-# Run 3 only (13.6 TeV cards): atlas/run_atlas.sh (MC23e, no pile-up) and cms/run_cms.sh (2024, no pile-up). The releases
+# Run 3 only (13.6 TeV cards): atlas/run_atlas.sh (MC23e) and cms/run_cms.sh (2024), with or without pile-up (MULTIDET_PILEUP;
+# its one default is in scripts/common.sh; docs/CONTAINERS.md "Pileup"). The releases
 # and images are picked for the host's architecture, x86_64 or aarch64, in config/versions.env. The Run 2 chains (13 TeV
 # cards, MC20a and 2016 UL with pile-up) are in the multidetector-dataset repository; their releases exist for x86_64 only.
 set -eo pipefail

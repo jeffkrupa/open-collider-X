@@ -1,6 +1,6 @@
 # multidet-run3: the self-contained ATLAS + CMS simulation image
 
-**Status 2026-12-11, commit a209a56: the image has not been built yet.** Every number below was measured with the same chain
+**Status 2026-12-11: the image has not been built yet.** Every number below was measured with the same chain
 outside the image, on the machine named with it (sources [A] to [H] at the end). `PLACEHOLDER` marks what only the built image
 can tell. GiB = 2^30 bytes; kB, MB, GB = 10^3, 10^6, 10^9 bytes.
 
@@ -101,7 +101,7 @@ and simulate), `cms.2_digiraw` (digitisation), `cms.3_reco`, `cms.4_nano`.
 | Exit code | Meaning |
 |---|---|
 | 0 | the chain ran, every check passed, the results are in the final directory |
-| 2 | refused at the start, nothing ran: a wrong argument, a directory that cannot be written, an incomplete image; the message says which |
+| 2 | refused at the start, nothing ran: a wrong argument, a directory that cannot be written, an incomplete image, a pileup switch or pool refused (`MULTIDET_PILEUP`, `MULTIDET_PILEUP_POOL`, the pool limits); the message says which |
 | 1 | a step failed, or the seed, process or event count was refused before the generator; what exists is delivered, with the step logs. A step killed for lack of memory shows `exit_status` 137 in `timing.json` |
 | 50 | the chain finished but a check failed (or the checks could not run); everything is delivered, with the step logs |
 | 100, 101, 150 | 100 + one of the above: the copy to the final directory failed; results left in `/data/scratch/multidet_<process>_seed<seed>_*/keep/` |
@@ -165,12 +165,12 @@ named machine `PLACEHOLDER`; whole-job memory in the image `PLACEHOLDER`; keep=a
 - **Calibration from files is slower**: ATLAS 3_reco +1.2 min on aarch64 (E against F), nearly all of it reading the
   calibration database files [E]; +2.1 min on x86_64 against a run on the same node over the network [A], cause not checked.
 
-## Limits and known issues (commit a209a56)
+## Limits and known issues (2026-12-11)
 
 - The image has never been built or run; all numbers come from the same chain outside it.
 - Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
 - With pileup the job needed 14.2 to 14.7 GiB at 8 cores [D]; it never ran under a memory limit near that.
-- Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since a commit after a209a56); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
+- Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since commit "scripts/common.sh: check_seed refuses seed 0, which never worked"); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
 - The same seed gives the same generated events: give every job its own seed.
 - One job uses at most 8 cores; fewer than 8 has not been measured.
 - A, E and F ran under `strace`, which slows file access; B started each step on an empty software cache (3 to 14 min).
@@ -187,7 +187,7 @@ Send to `<contact>`:
    looks wrong, run it again with `-e KEEP_LOGS=1`);
 4. for exit codes 100 and above, the same from `/data/scratch/multidet_<process>_seed<seed>_*/keep/`. For exit code 2, `job.log` is enough.
 
-## ALTERNATIVE TEXT, NOT TRUE AT a209a56: if pileup becomes the default
+## ALTERNATIVE TEXT, NOT TRUE WHILE THE DEFAULT IS 0: if pileup becomes the default
 
 > Replaces the pileup lines above only once the default changes. Pending decision; nothing below is in the image.
 >
@@ -195,7 +195,9 @@ Send to `<contact>`:
 >   `PLACEHOLDER` (in the image at `PLACEHOLDER`, or bound with `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`), size
 >   `PLACEHOLDER` GB. A missing, unreadable or empty pool, or a setting other than 0 or 1, stops the job at the start with
 >   exit code 2.
-> - Pool limits, checked at the start from the pool's `pool_manifest.txt`: at least 4,000 ATLAS and 1,500 CMS events, CMS
+> - Pool limits, checked at the start from the pool's `pool_manifest.txt`, with commit "Pileup on: default change for
+>   pileup-on jobs only, drop with `git revert`: ATLAS thinned reading and pool limits" applied (it is droppable with
+>   `git revert`; without it: no limits, sequential reading): at least 4,000 ATLAS and 1,500 CMS events, CMS
 >   files of at most 5 events; the ATLAS pool is read thinned (`ATLAS_PILEUP_READ=thin:0.1:1`). For a small test pool:
 >   `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`. A pool without a manifest
 >   (or with a file that its manifest does not cover) is refused at the start with exit code 2; `pileup/pool_manifest.sh
