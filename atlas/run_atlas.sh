@@ -92,7 +92,8 @@ fi
 export ATLAS_GEOMETRY ATLAS_CONDITIONS ATLAS_SIMULATOR ATLAS_SIM_PREINCLUDE ATLAS_RECO_PREINCLUDE ATLAS_ECM_GEV ATLAS_NTHREADS ATLAS_DERIV_FORMATS ATLAS_EXTRA_CONTENT ATLAS_PFLOW_DUMP
 
 # The inner script runs inside the container. It is written to the output dir so the exact
-# commands used are preserved next to the results.
+# commands used are preserved next to the results. A step that fails removes its output file (the one whose presence makes
+# a rerun skip the step) before it exits: a transform that fails can leave it behind, and a rerun would take it as done.
 cat > "${OUT}/atlas_chain.sh" <<INNER
 #!/bin/bash
 set -eo pipefail
@@ -113,7 +114,7 @@ echo "[atlas] frontier \${FRONTIER_SERVER:-not set}"
 ln -sf "${HEPMC}" ./input.events
 rm -rf ./${ATLAS_GEN_JOBCONFIG} && cp -r "${REPO}/atlas/jobconfig/${ATLAS_GEN_JOBCONFIG}" ./${ATLAS_GEN_JOBCONFIG}
 
-step() { local name=\$1; shift; echo "[atlas] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[atlas] \$name FAILED (see ${OUT}/log.\$name)"; tail -40 "log.\$name"; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[atlas] \$name /"; }
+step() { local name=\$1; shift; echo "[atlas] === \$name: \$(date) ==="; echo "\$@" > "cmd.\$name"; /usr/bin/time -v "\$@" > "log.\$name" 2>&1 || { echo "[atlas] \$name FAILED (see ${OUT}/log.\$name)"; case \$name in 1_gen) rm -f EVNT.pool.root;; 2_sim) rm -f HITS.pool.root;; 3_reco) rm -f AOD.pool.root pileup_record.root;; 4_deriv) rm -f DAOD_*.out.pool.root;; 5_pflow) rm -f pflow.root;; esac; echo "[atlas] \$name: its output file is removed"; tail -40 "log.\$name"; exit 1; }; grep -E "Elapsed \(wall|Maximum resident" "log.\$name" | sed "s/^/[atlas] \$name /"; }
 
 [ -s EVNT.pool.root ] || step 1_gen  Gen_tf.py --ecmEnergy=${ATLAS_ECM_GEV} --maxEvents=${NEV} --randomSeed=${SEED} \
       --jobConfig=${ATLAS_GEN_JOBCONFIG} --inputGeneratorFile=input.events --outputEVNTFile=EVNT.pool.root${GEN_FIRST_EVENT}
