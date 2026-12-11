@@ -86,7 +86,9 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 #     refuses the seeds that would reach it.
 #     Step 1 has the offset too, so the simulated signal of a seed (vertex position, Geant4) with MULTIDET_PILEUP=1 is NOT
 #     the signal of the same seed with MULTIDET_PILEUP=0; the generated events are the same. (In ATLAS it is the same.)
-#   Record: step2_pileup_record.root, a second output of step 2 (EDM file, one entry per event, in file order of step 2):
+#   Record: step2_pileup_record.root, a second output of step 2 (EDM file, one entry per event; with more than one stream
+#     NOT in the order of step2_digiraw.root, seen 1,3,2,4,7,5,6,8 against 2,3,1,4,7,5,6,8: match the two files by event
+#     number):
 #     CrossingFramePlaybackInfoNew_mix (the pool events of every crossing, what mix.playback replays) and
 #     PileupSummaryInfos_addPileupInfo (per crossing: number of collisions, true mean, z, and run:lumi:event of every pool
 #     event). With more than one stream the seeds alone do not fix which pool events an event gets (events reach the

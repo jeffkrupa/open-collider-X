@@ -35,8 +35,9 @@ ATLAS_PFLOW_DUMP="${ATLAS_PFLOW_DUMP:-0}"                        # 1: also write
 # conditions tag and geometry are unchanged, only the route to the conditions.
 ATLAS_FRONTIER_SERVER="${ATLAS_FRONTIER_SERVER:-}"
 # Conditions knob (NOT physics): ATLAS_SETUP_EXTRA (default empty) is a file sourced right after asetup. config/site/offline
-# names the one that comes with a local replica of the conditions (containers/run3/selfcontained/conditions.sh: it unsets
-# FRONTIER_SERVER and points CORAL_DBLOOKUP_PATH at SQLite files), so the same tags are read from files, without network.
+# names the one that comes with a local replica of the conditions (containers/run3/selfcontained/conditions.sh: it sets
+# FRONTIER_SERVER to a closed local port, which is never contacted, and points CORAL_DBLOOKUP_PATH at SQLite files), so the
+# same tags are read from files, without network.
 SETUP_EXTRA=""; [ -z "${ATLAS_SETUP_EXTRA:-}" ] || SETUP_EXTRA=$'\n'"[ -r '${ATLAS_SETUP_EXTRA}' ] || { echo '[atlas] ATLAS_SETUP_EXTRA: cannot read ${ATLAS_SETUP_EXTRA}'; exit 1; }; source '${ATLAS_SETUP_EXTRA}'; echo '[atlas] sourced ${ATLAS_SETUP_EXTRA} (ATLAS_SETUP_EXTRA)'"
 # Pileup-pool knobs (NOT physics; used by pileup/build_pool.sh). Both empty by default, and then atlas_chain.sh is
 # byte-identical to the one written before the knobs existed.
@@ -52,12 +53,17 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 # Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default): no pileup; atlas_chain.sh and cmd.* are then
 # byte-identical to those written before the switch existed. MULTIDET_PILEUP=1: the digitisation step of Reco_tf.py overlays
 # minimum-bias events mixed directly from simulated HITS, with the release's MC23e settings (preset Campaigns.MC23e: the 2024
-# pileup profile, mean mu 54.1, 39 bunch crossings from -800 to +150 ns):
+# pileup profile, 39 bunch crossings from -800 to +150 ns). The whole profile has mean mu 54.07 and sd 15.15; ONE job does not
+# follow it (see mu):
 #   MULTIDET_PILEUP_POOL=<dir>  the pool: an output directory of pileup/build_pool.sh (<dir>/atlas/HITS.pool.root) or a directory
 #                               of such directories (<dir>/*/atlas/HITS.pool.root, taken in sorted order). One inclusive pool,
 #                               given as the low-pT minimum-bias input; no separate high-pT sample (number 0). Only
 #                               A-Za-z0-9_./+=- in the path and the file names (they are written into atlas_chain.sh).
-#   mu                          --jobNumber <seed> selects the job's slice of the profile; 98.5 is the profile's highest mu.
+#   mu                          --jobNumber <seed> selects the job's slice of the profile; 98.5 is the profile's highest mu. The
+#                               release gives a job two runs of consecutive mu values in each sub-job, not a sample of the
+#                               profile: one 200-event job has mean mu 51.9 to 54.9 and sd 5 to 35, an 8-event job e.g. mu 7.5,
+#                               13.5 x3, 92.5 x4. Jobs of 200 events with 20 consecutive seeds together give the profile exactly;
+#                               other job sizes need thousands of seeds for that. Seeds 0 and 1 get the same mu values.
 #   beam spot                   the digitisation runs as four sub-jobs, one per beam-spot interval of the simulation (--splitConfig,
 #                               same event fractions as the simulation preset from 50 events on); all four use the one pool.
 #   per job                     atlas/python/MultiDetPileup.py (postExec of the digitisation) makes the start position in the
