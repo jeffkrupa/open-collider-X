@@ -208,7 +208,14 @@ if has_stage base; then
   say "stage base: the pinned rootfs becomes ${BASE_TAG} (reads ${ROOTFS}: 1.97 GB, ~63,000 entries; needs the user's confirmation)"
   [ -d "${ROOTFS}" ] || { say "rootfs directory ${ROOTFS} not found"; [ "${DRY}" = 1 ] || exit 4; }
   if tag_exists "${BASE_TAG}"; then say "skip: ${BASE_TAG} exists"
-  else doit "tar -C '${ROOTFS}' --numeric-owner -cf - . | ${PODMAN} import --message 'ATLAS AlmaLinux 9 rootfs ${ALMA_DATE}, imported by selfcontained/build.sh' - ${BASE_TAG}"; fi
+  else
+    # Owners: root (0:0) for every entry. CVMFS shows one uid of its own for all files (993:990 on lxplus988); rootless podman
+    # hides that (one mapped user), a docker host would not: /tmp and the setuid programs would belong to uid 993 there.
+    # The import goes to the name with -part: podman makes the image when its input ends, also when tar failed on the way (one
+    # unreadable file). Only a complete import gets the name that a later run accepts.
+    doit "${PODMAN} rmi ${BASE_TAG}-part >/dev/null 2>&1 || true"
+    doit "tar -C '${ROOTFS}' --owner=0 --group=0 --numeric-owner -cf - . | ${PODMAN} import --message 'ATLAS AlmaLinux 9 rootfs ${ALMA_DATE}, imported by selfcontained/build.sh' - ${BASE_TAG}-part && ${PODMAN} tag ${BASE_TAG}-part ${BASE_TAG} && ${PODMAN} rmi ${BASE_TAG}-part || { ${PODMAN} rmi ${BASE_TAG}-part >/dev/null 2>&1; echo 'base: the import failed, no image ${BASE_TAG} was made'; exit 1; }"
+  fi
 fi
 
 SRC="${W}/src"

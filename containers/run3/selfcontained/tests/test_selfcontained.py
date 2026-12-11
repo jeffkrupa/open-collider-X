@@ -502,7 +502,9 @@ echo "$*" >> "$SHIM_LOG"
 case "$1 $2" in
   "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
   "info --format") echo "$SHIM_STORE";;
-  "import "*) cat > /dev/null; echo "${@: -1}" >> "$SHIM_IMAGES";;
+  "import "*) cat > /dev/null; echo "${@: -1}" >> "$SHIM_IMAGES";;       # as podman: the image is made when the input ends
+  "tag "*) grep -qxF -- "$2" "$SHIM_IMAGES" && echo "$3" >> "$SHIM_IMAGES";;
+  "rmi "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -vxF -- "$2" "$SHIM_IMAGES" > "$SHIM_IMAGES.new"; mv "$SHIM_IMAGES.new" "$SHIM_IMAGES"; };;
   *) exit 0;;
 esac
 """
@@ -589,6 +591,27 @@ class BuildSh(unittest.TestCase):
             r = self.build(T, "base", "layers")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue([c for c in self.podman_calls(T) if c.startswith("import ")])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file of mode 000")
+    def test_base_import(self):
+        """(review S7) tar fails on one unreadable file of the rootfs, podman has made an image all the same: it must not
+        carry the name that the next run accepts. (review S4) every entry of the base layer is written with owner 0:0."""
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T)
+            wr(f"{T}/rootfs/unreadable", "x"); os.chmod(f"{T}/rootfs/unreadable", 0)
+            r = self.build(T, "base")
+            tag = [w for l in r.stdout.splitlines() if l.startswith("# stage base:") for w in l.split() if w.startswith("ocxtest-base:")][0]
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(rd(f"{T}/images"), "", "an image is left after a failed import")
+            tar = [c for c in self.commands(r) if c.startswith("tar ")]
+            self.assertEqual(len(tar), 1)
+            self.assertIn(" --owner=0 --group=0 ", tar[0])
+            os.chmod(f"{T}/rootfs/unreadable", 0o644)
+            r = self.build(T, "base")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(rd(f"{T}/images").split(), [tag])
+            r = self.build(T, "base")
+            self.assertIn(f"# skip: {tag} exists", r.stdout)
 
 
 if __name__ == "__main__":
