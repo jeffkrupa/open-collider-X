@@ -37,7 +37,8 @@
 # Which commands are podman only: `podman import`, `podman commit --format docker --change`, `podman save --format docker-archive`
 # and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
 # podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
-# multidet-run3:<tag> <process> <seed> <n> <final dir> ...` and `zstd -dc OUT | docker load`.
+# multidet-run3:<tag> <process> <seed> <n> <final dir> ...` and `zstd -dc OUT | docker load`. The archive names the image
+# docker.io/library/multidet-run3:<tag>: that is multidet-run3:<tag> on docker, and podman finds it by that short name too.
 # SELinux: where it is enforcing (`getenforce`; lxplus is such a host), a directory bound from /tmp or from a home directory can be
 # neither read nor written in the container unless the run has `--security-opt label=disable` (podman and docker both have the
 # option). Every `podman run` of this build has it, and a run of the image on such a host needs it too, next to its -v options
@@ -452,7 +453,7 @@ fi
 
 if has_stage save; then
   [ -n "${OUT}" ] || { echo "build.sh: stage save needs -o OUT" >&2; exit 2; }
-  say "stage save: ${FINAL_STAGE} (${FINAL_TAG}) -> ${OUT} (docker-archive, zstd; load with: zstd -dc ${OUT##*/} | docker load)"
+  say "stage save: ${FINAL_STAGE} (${FINAL_TAG}) -> ${OUT} (docker-archive, zstd; load with: zstd -dc ${OUT##*/} | docker load; the image is then ${FINAL_TAG}, in podman docker.io/library/${FINAL_TAG})"
   # ${OUT}.buildkey says which build the archive is of. An archive of another build (or of unknown origin) is neither taken for
   # this one nor overwritten.
   if [ -s "${OUT}" ]; then
@@ -460,7 +461,12 @@ if has_stage save; then
     else say "${OUT} exists and is NOT of this build (its key: $(cat "${OUT}.buildkey" 2>/dev/null || echo unknown), this build: ${KEY_FINAL}): move it away or name another file with -o"; [ "${DRY}" = 1 ] || exit 5; fi
   else
     tag_exists "${FINAL_STAGE}" || [ "${DRY}" = 1 ] || { say "no image ${FINAL_STAGE}: run the stage final first (lists, conditions or commit changed since the last build?)"; exit 5; }
-    doit "${PODMAN} tag ${FINAL_STAGE} ${FINAL_TAG} && ${PODMAN} save --format docker-archive ${FINAL_TAG} | zstd -T8 > '${OUT}.part' && mv '${OUT}.part' '${OUT}' && echo ${KEY_FINAL} > '${OUT}.buildkey'"
+    # The name in the archive (RepoTags of its manifest.json) is the name the image has after `docker load`. podman keeps the image
+    # as localhost/multidet-run3:<tag> and would write that: on docker `docker run multidet-run3:<tag>` then finds nothing. So the
+    # image is saved under docker.io/library/multidet-run3:<tag>, which is what docker means by the short name multidet-run3:<tag>
+    # (podman finds it by the short name too). The extra name is taken off the image in the store afterwards.
+    DOCKER_NAME="docker.io/library/${FINAL_TAG}"
+    doit "${PODMAN} tag ${FINAL_STAGE} ${FINAL_TAG} ${DOCKER_NAME} && ${PODMAN} save --format docker-archive ${DOCKER_NAME} | zstd -T8 > '${OUT}.part' && mv '${OUT}.part' '${OUT}' && echo ${KEY_FINAL} > '${OUT}.buildkey'; rc=\$?; ${PODMAN} untag ${FINAL_STAGE} ${DOCKER_NAME} >/dev/null 2>&1; exit \$rc"
   fi
 fi
 say "done (${STAGES[*]})$([ "${DRY}" = 1 ] && echo ', dry run: nothing was executed')"

@@ -573,7 +573,8 @@ case "$1 $2" in
   "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
   "info --format") case "$3" in *TmpDir*) echo "${SHIM_TMPD:-$SHIM_STORE}";; *) echo "$SHIM_STORE";; esac;;
   "import "*) cat > /dev/null; echo "${@: -1}" >> "$SHIM_IMAGES";;       # as podman: the image is made when the input ends
-  "tag "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -qxF -- "$3" "$SHIM_IMAGES" || echo "$3" >> "$SHIM_IMAGES"; };;
+  "tag "*) grep -qxF -- "$2" "$SHIM_IMAGES" || exit 125; shift 2; for t in "$@"; do grep -qxF -- "$t" "$SHIM_IMAGES" || echo "$t" >> "$SHIM_IMAGES"; done;;
+  "untag "*) grep -vxF -- "$3" "$SHIM_IMAGES" > "$SHIM_IMAGES.new"; mv "$SHIM_IMAGES.new" "$SHIM_IMAGES";;
   "rmi "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -vxF -- "$2" "$SHIM_IMAGES" > "$SHIM_IMAGES.new"; mv "$SHIM_IMAGES.new" "$SHIM_IMAGES"; };;
   "images "*) sed 's|^|localhost/|' "$SHIM_IMAGES";;
   "run "*) name=""; prev=""; for a in "$@"; do [ "$prev" != --name ] || name="$a"; prev="$a"; done      # a container stays only with --name
@@ -754,6 +755,9 @@ class BuildSh(unittest.TestCase):
             a = self.names(r); final = r.stdout.split("gets the name ")[1].split()[0]
             self.assertEqual(sorted(rd(f"{T}/images").split()), sorted([*a.values(), final]))
             self.assertTrue(os.path.getsize(out) > 0)
+            # (review S3) the archive names the image as docker understands the short name, not localhost/<name>
+            self.assertEqual([c for c in self.podman_calls(T) if c.startswith("save ")], [f"save --format docker-archive docker.io/library/{final}"])
+            self.assertEqual(subprocess.run(["zstd", "-dc", out], capture_output=True, text=True).stdout, f"archive of docker.io/library/{final}\n")
             n0 = len(self.podman_calls(T))
             r = self.build(T, "-o", out)                                                       # again: nothing to do
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
