@@ -586,6 +586,7 @@ class LayerScript(unittest.TestCase):
             os.makedirs(os.path.dirname(f"{cond}/{p}"), exist_ok=True); wr(f"{cond}/{p}", "work")
         os.makedirs(ctx); wr(f"{ctx}/repo.tar.gz", "tarball"); wr(f"{ctx}/IMAGE_INFO", "tag=x\n"); wr(f"{ctx}/entrypoint.sh", "#!/bin/bash\n")
         wr(f"{ctx}/excludes.txt", "/cvmfs/cms-ib.cern.ch\n")
+        os.makedirs(f"{ctx}/src/containers/run3/selfcontained"); wr(f"{ctx}/src/containers/run3/selfcontained/README.md", "# the README\n")   # the git archive of the commit
         # the image before the final stage: /tmp and /var/tmp as in the pinned rootfs, and what a layer copied from the repository
         L = f"{img}/cvmfs/atlas-condb.cern.ch/repo/conditions"
         for d in (f"{img}/tmp", f"{img}/var/tmp", f"{L}/cond09", f"{L}/poolcond", f"{L}/logDir"): os.makedirs(d)
@@ -619,6 +620,7 @@ class LayerScript(unittest.TestCase):
                 self.assertEqual(os.stat(f"{img}/{d}").st_mode & 0o7777, 0o1777, d)
             self.assertEqual(os.listdir(f"{img}/cvmfs/cms-ib.cern.ch"), [])
             self.assertIn("conditions set verified in the image (8 checksums); 3 files of the staged POOL tree", r.stdout)
+            self.assertEqual((rd(f"{img}/opt/multidet/README.md"), os.stat(f"{img}/opt/multidet/README.md").st_mode & 0o7777), ("# the README\n", 0o644))   # the users' README
 
     def test_final_stage_refuses_a_set_that_is_not_right(self):
         for what, msg in (("no_pool", "no staged POOL tree"), ("no_sums", "no SHA256SUMS"), ("prefix", "not written for prefix /opt/multidet/conditions"),

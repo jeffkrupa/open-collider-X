@@ -216,6 +216,7 @@ mkdir -p "$R/opt/multidet/bin" "$R/opt/multidet/conditions" "$R/scratch" "$R/cvm
 chmod 1777 "$R/scratch" "$R/tmp" "$R/var/tmp"
 cp "$CTX/repo.tar.gz" "$CTX/IMAGE_INFO" "$R/opt/multidet/"; cp "$CTX/entrypoint.sh" "$R/opt/multidet/bin/multidet-run3"
 chmod 0755 "$R/opt/multidet/bin/multidet-run3"; chmod 0644 "$R/opt/multidet/repo.tar.gz" "$R/opt/multidet/IMAGE_INFO"
+cp "$CTX/src/containers/run3/selfcontained/README.md" "$R/opt/multidet/README.md"; chmod 0644 "$R/opt/multidet/README.md"   # the users' README, in the image
 rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > "$R/opt/multidet/RPMS" || true
 # The conditions set (conditions.sh): atlas/, cms/, inventory/, SUMMARY.txt, SHA256SUMS to /opt/multidet/conditions; not its
 # work area (.build, .stage) nor anything else that lies beside them. The staged ATLAS POOL payload files and their catalog
