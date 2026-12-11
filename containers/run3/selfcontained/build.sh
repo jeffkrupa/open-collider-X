@@ -30,6 +30,10 @@
 # Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
 # and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage and in `prebuilt` (the
 # compilers and releases are read from the host's /cvmfs). Do not run it before the user has confirmed the copy scope.
+#
+# Tests only (tests/test_selfcontained.py, toy builds): BUILD_TEST_ROOTFS=<dir> stands for the pinned rootfs and
+# BUILD_TEST_CVMFS=<dir> for the host's /cvmfs. The images are then named ocxtest-* instead of multidet-*, so that a toy
+# can never be taken for the real image; nothing else changes.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DRY=0; NODE=""; W="/tmp/${USER:-$(id -un)}/ocx-build"; LISTS=""; COND=""; COMMIT=HEAD; OUT=""; STAGES=(); PRINT_LAYER=0
@@ -61,9 +65,11 @@ COMMIT="$(git -C "${REPO}" rev-parse --verify "${COMMIT}^{commit}")"; C7="${COMM
 VERS="$(git -C "${REPO}" show "${COMMIT}:config/versions.env")"
 ROOTFS="$(env -u ATLAS_CONTAINER bash -c "${VERS}"$'\n''echo "${ATLAS_CONTAINER}"')"
 ALMA_DATE="$(sed -n 's/.*almalinux9-\([0-9]\{8\}\).*/\1/p' <<< "${ROOTFS}" | head -1)"
-BASE_TAG="multidet-base:alma9-${ALMA_DATE}-${ARCH}"
-PRE_TAG="multidet-stage:prebuilt-${ARCH}"
-FINAL_TAG="multidet-run3:${C7}-sc-${ARCH}"
+NAME=multidet; CVMFS=/cvmfs
+if [ -n "${BUILD_TEST_ROOTFS:-}${BUILD_TEST_CVMFS:-}" ]; then NAME=ocxtest; ROOTFS="${BUILD_TEST_ROOTFS:-${ROOTFS}}"; CVMFS="${BUILD_TEST_CVMFS:-/cvmfs}"; fi   # tests only, see the header
+BASE_TAG="${NAME}-base:alma9-${ALMA_DATE}-${ARCH}"
+PRE_TAG="${NAME}-stage:prebuilt-${ARCH}"
+FINAL_TAG="${NAME}-run3:${C7}-sc-${ARCH}"
 GEN_BIN=/opt/multidet/gen/gen_hepmc; CMS_WORK_AREA=/opt/multidet/cmswork
 PODMAN="${PODMAN:-podman}"
 
@@ -76,6 +82,7 @@ tag_exists() { if [ "${DRY}" = 1 ] && ! command -v "${PODMAN}" >/dev/null 2>&1; 
 
 # ---- sizes of the lists and the free-space check ----------------------------------------------------------------------
 say "commit ${COMMIT} (${C7}); arch ${LARCH}/${ARCH}; rootfs ${ROOTFS}"
+[ "${NAME}" = multidet ] || say "TEST BUILD (BUILD_TEST_ROOTFS / BUILD_TEST_CVMFS are set): rootfs ${ROOTFS}, ${CVMFS} stands for /cvmfs, images ${NAME}-*"
 say "lists in ${LISTS} (mklist.py summary follows)"; sed 's/^/#   /' "${LISTS}/summary.txt" 2>/dev/null || true
 for l in "${LAYERS[@]}"; do
   nl=0; [ -f "${LISTS}/${l}.list" ] && nl=$(wc -l < "${LISTS}/${l}.list")
@@ -174,7 +181,7 @@ if has_stage prebuilt; then
   else
     prepare_src; emit_script prebuilt.sh prebuilt_script
     doit "${PODMAN} rm -f ocx-prebuilt >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-prebuilt --network none -v /cvmfs:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
+    doit "${PODMAN} run --name ocx-prebuilt --network none -v ${CVMFS}:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
     doit "${PODMAN} commit --format docker --message 'prebuilt gen_hepmc and CMSSW work area' ocx-prebuilt ${PRE_TAG} && ${PODMAN} rm ocx-prebuilt"
   fi
 fi
@@ -183,16 +190,16 @@ PREV="${PRE_TAG}"
 if has_stage layers; then
   emit_script layer.sh layer_script
   for l in "${LAYERS[@]}"; do
-    t="multidet-stage:${l}-${ARCH}"
+    t="${NAME}-stage:${l}-${ARCH}"
     say "stage layers: ${l} -> ${t}"
     if tag_exists "${t}"; then say "skip: ${t} exists"; PREV="${t}"; continue; fi
     doit "${PODMAN} rm -f ocx-layer >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-layer --network none -v /cvmfs:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
+    doit "${PODMAN} run --name ocx-layer --network none -v ${CVMFS}:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
     doit "${PODMAN} commit --format docker --message 'software layer ${l}' ocx-layer ${t} && ${PODMAN} rm ocx-layer"
     PREV="${t}"
   done
 else
-  [ ${#LAYERS[@]} -gt 0 ] && PREV="multidet-stage:${LAYERS[${#LAYERS[@]}-1]}-${ARCH}"
+  [ ${#LAYERS[@]} -gt 0 ] && PREV="${NAME}-stage:${LAYERS[${#LAYERS[@]}-1]}-${ARCH}"
 fi
 
 if has_stage final; then
