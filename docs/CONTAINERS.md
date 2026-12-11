@@ -111,8 +111,9 @@ Off by default. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, 
   experiment that runs, `CMS_NTHREADS` is at most 64, and the pool limits below hold.
 - **Pool limits and reading.** `MULTIDET_PILEUP_MIN_POOL=<n>` (ATLAS events), `CMS_PILEUP_MIN_POOL=<n>` (CMS events),
   `CMS_PILEUP_MAX_FILE_EVENTS=<n>` (events per CMS file: the CMS mixer reads a file's events together); empty or 0: no
-  check. `ATLAS_PILEUP_READ` (`seq`: the ATLAS pool in sequence; `thin:<fraction>:<seed>`: each ATLAS sub-job reads a
-  random part of the pool positions). The limits are read from the `pool_manifest.txt` that `pileup/build_pool.sh` and
+  check. `ATLAS_PILEUP_READ` (empty or `seq`: the ATLAS pool in sequence; `thin:<keep>:<group>`: each ATLAS sub-job reads
+  groups of `<group>` pool events and skips at random in between, the fraction `<keep>` of the pool positions; `shuffle`,
+  `shuffle+thin:<keep>:<group>`: `atlas/run_atlas.sh`). The limits are read from the `pool_manifest.txt` that `pileup/build_pool.sh` and
   `pileup/split_cms_pool.sh` write next to the pool files, without opening them; for a pool without one,
   `pileup/pool_manifest.sh <pool>` writes it; until then a job with a limit set is refused at the start (exit code 2), as
   is a pool with a file that its manifest does not list or lists with another size. The pool files are read once per job
