@@ -455,7 +455,7 @@ class LayerScript(unittest.TestCase):
     def test_left_out_repositories_are_empty_directories(self):
         """build.sh's final script: a whole repository named in excludes.txt exists in the image as an empty directory (the
         state the test runs had); a directory below a repository is not created, comment lines are skipped."""
-        line = [l for l in rd(os.path.join(SC, "build.sh")).splitlines() if l.startswith('X="${EXCLUDES_FILE:-')]
+        line = [l for l in rd(BUILD_SH).splitlines() if l.startswith('X="${EXCLUDES_FILE:-')]
         self.assertEqual(len(line), 1)
         with tempfile.TemporaryDirectory() as T:
             wr(f"{T}/excludes.txt", "# CMS integration builds /cvmfs/not-this.cern.ch\n/cvmfs/cms-ib.cern.ch\n# why\n/cvmfs/atlas.cern.ch/repo/containers\n/cvmfs/unpacked.cern.ch/\n")
@@ -463,6 +463,71 @@ class LayerScript(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(sorted(os.listdir(f"{T}/img/cvmfs")), ["cms-ib.cern.ch", "unpacked.cern.ch"])
             self.assertEqual(os.listdir(f"{T}/img/cvmfs/cms-ib.cern.ch"), [])
+
+    def final_inputs(self, T):
+        """A conditions set with the layout conditions.sh writes, the build context, and an image root as the software layers leave it."""
+        cond, ctx, img = f"{T}/cond", f"{T}/ctx", f"{T}/img"
+        P = f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions"
+        files = {"atlas/geomDB/geomDB_sqlite": "geom", "atlas/cool/COOLOFL_LAR.db": "cool", "atlas/poolfiles.txt": "list", "cms/gt.db": "gt",
+                 "inventory/geom.txt": "inv", "atlas/atlas-condb.cern.ch/repo/conditions/cond09/traced.pool.root": "traced",
+                 "atlas/atlas-condb.cern.ch/repo/conditions/cond08/untraced.pool.root": "untraced",
+                 "atlas/atlas-condb.cern.ch/repo/conditions/poolcond/PoolFileCatalog.xml": "<staged catalog/>"}
+        for p, text in files.items():
+            os.makedirs(os.path.dirname(f"{cond}/{p}"), exist_ok=True); wr(f"{cond}/{p}", text)
+        wr(f"{cond}/atlas/setup.sh", '# for the image\nexport CORAL_DBLOOKUP_PATH="/opt/multidet/conditions/atlas"             # lookup\n')
+        wr(f"{cond}/atlas/dblookup.xml", "<servicelist/>\n"); wr(f"{cond}/SUMMARY.txt", "summary\n")
+        sums = subprocess.run(["sha256sum", *sorted(files)], cwd=cond, capture_output=True, text=True, check=True).stdout
+        wr(f"{cond}/SHA256SUMS", sums)
+        for p in (".build/logs/big.log", ".stage/geom.ok", "logs/results.md"):          # beside the set, not part of it
+            os.makedirs(os.path.dirname(f"{cond}/{p}"), exist_ok=True); wr(f"{cond}/{p}", "work")
+        os.makedirs(ctx); wr(f"{ctx}/repo.tar.gz", "tarball"); wr(f"{ctx}/IMAGE_INFO", "tag=x\n"); wr(f"{ctx}/entrypoint.sh", "#!/bin/bash\n")
+        wr(f"{ctx}/excludes.txt", "/cvmfs/cms-ib.cern.ch\n")
+        # the image before the final stage: /tmp and /var/tmp as in the pinned rootfs, and what a layer copied from the repository
+        L = f"{img}/cvmfs/atlas-condb.cern.ch/repo/conditions"
+        for d in (f"{img}/tmp", f"{img}/var/tmp", f"{L}/cond09", f"{L}/poolcond", f"{L}/logDir"): os.makedirs(d)
+        os.chmod(f"{img}/tmp", 0o755); os.chmod(f"{img}/var/tmp", 0o755)
+        wr(f"{L}/cond09/traced.pool.root", "traced"); wr(f"{L}/poolcond/PoolFileCatalog.xml", "<the catalog on CVMFS at build time/>"); wr(f"{L}/logDir/lastUpdate", "stamp")
+        return cond, ctx, img
+
+    def run_final(self, T):
+        script = subprocess.run(["bash", BUILD_SH, "--print-final-script"], capture_output=True, text=True, check=True).stdout
+        return subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True,
+                              env=dict(os.environ, IMAGE_ROOT=f"{T}/img", FINAL_CTX=f"{T}/ctx", FINAL_COND=f"{T}/cond"))
+
+    def test_final_stage_puts_the_conditions_where_the_job_reads_them(self):
+        """build.sh's final script on a set with the layout of conditions.sh (review S1): the staged POOL tree ends at
+        /cvmfs/atlas-condb.cern.ch and is all there is at that path (the offline test runs had it bound over the repository);
+        the rest of the set at /opt/multidet/conditions, without the work area. (review S5): /tmp and /var/tmp get mode 1777."""
+        with tempfile.TemporaryDirectory() as T:
+            cond, ctx, img = self.final_inputs(T)
+            r = self.run_final(T)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            got = set()
+            for root, ds, fs in os.walk(f"{img}/cvmfs/atlas-condb.cern.ch"):
+                for n in fs: got.add(os.path.relpath(os.path.join(root, n), f"{img}/cvmfs/atlas-condb.cern.ch"))
+            self.assertEqual(got, {"repo/conditions/cond09/traced.pool.root", "repo/conditions/cond08/untraced.pool.root", "repo/conditions/poolcond/PoolFileCatalog.xml"})
+            self.assertEqual(rd(f"{img}/cvmfs/atlas-condb.cern.ch/repo/conditions/poolcond/PoolFileCatalog.xml"), "<staged catalog/>")
+            C = f"{img}/opt/multidet/conditions"
+            self.assertEqual(sorted(os.listdir(C)), ["SHA256SUMS", "SUMMARY.txt", "atlas", "cms", "inventory"])
+            self.assertEqual(os.readlink(f"{C}/atlas/atlas-condb.cern.ch"), "/cvmfs/atlas-condb.cern.ch")
+            self.assertEqual(sorted(os.listdir(f"{C}/atlas")), ["atlas-condb.cern.ch", "cool", "dblookup.xml", "geomDB", "poolfiles.txt", "setup.sh"])
+            for d in ("tmp", "var/tmp", "scratch"):
+                self.assertEqual(os.stat(f"{img}/{d}").st_mode & 0o7777, 0o1777, d)
+            self.assertEqual(os.listdir(f"{img}/cvmfs/cms-ib.cern.ch"), [])
+            self.assertIn("conditions set verified in the image (8 checksums); 3 files of the staged POOL tree", r.stdout)
+
+    def test_final_stage_refuses_a_set_that_is_not_right(self):
+        for what, msg in (("no_pool", "no staged POOL tree"), ("no_sums", "no SHA256SUMS"), ("prefix", "not written for prefix /opt/multidet/conditions"),
+                          ("changed", "does not match its SHA256SUMS")):
+            with tempfile.TemporaryDirectory() as T:
+                cond, ctx, img = self.final_inputs(T)
+                if what == "no_pool": os.rename(f"{cond}/atlas/atlas-condb.cern.ch", f"{cond}/cvmfs")
+                if what == "no_sums": os.remove(f"{cond}/SHA256SUMS")
+                if what == "prefix": wr(f"{cond}/atlas/setup.sh", 'export CORAL_DBLOOKUP_PATH="/tmp/set/atlas"\n')
+                if what == "changed": wr(f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions/cond08/untraced.pool.root", "other bytes")
+                r = self.run_final(T)
+                self.assertEqual(r.returncode, 1, what + r.stdout + r.stderr)
+                self.assertIn(msg, r.stdout, what)
 
     def test_copy_one_layer(self):
         """build.sh's layer script on a small tree: list entries without recursion, whole directories, direct children,

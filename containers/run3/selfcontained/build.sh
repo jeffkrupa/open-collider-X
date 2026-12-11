@@ -7,14 +7,18 @@
 #   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build holds ~36 GB in the
 #               podman store of that node (design 5: lxplus988 /tmp has 50 GB, check it), so name it and run it in tmux
 #   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt)
-#   -c CONDDIR  output of conditions.sh: copied to /opt/multidet/conditions in the image; a subdirectory cvmfs/ in it (the
-#               POOL payload files at their /cvmfs/atlas-condb.cern.ch/... paths, i.e. cvmfs/atlas-condb.cern.ch/...) goes to /cvmfs
+#   -c CONDDIR  a verified set of conditions.sh (it has SHA256SUMS), written for prefix /opt/multidet/conditions. Its atlas/, cms/,
+#               inventory/, SUMMARY.txt and SHA256SUMS go to /opt/multidet/conditions in the image, except the staged ATLAS POOL
+#               payload files and their catalog, atlas/atlas-condb.cern.ch/: they go to /cvmfs/atlas-condb.cern.ch/, where the
+#               job reads them, and REPLACE whatever the lists copied there (the offline test runs had the staged tree bound
+#               over that path). The checksums of the set are verified in the image.
 #   -C COMMIT   repository commit to put in the image (default HEAD); its config/versions.env gives ATLAS_CONTAINER, its
 #               gen/build.sh, cms/build.sh and containers/run3/entrypoint.sh are the ones run and installed (they must carry
 #               the native path: MULTIDET_NATIVE, GEN_BIN, CMS_WORK_AREA)
 #   -w WORKDIR  default /tmp/$USER/ocx-build (repository checkout, scripts, logs; the image store is podman's own)
 #   -o OUT      the `save` stage writes `podman save | zstd -T8` there (write to EOS only while the Kerberos ticket is valid)
 #   --print-layer-script   print the script that copies one layer (the only part that reads the lists' paths) and exit
+#   --print-final-script   print the script of the final stage (conditions, repository, entry point) and exit
 #   --dry-run   print every command, the scripts run in the containers and the list sizes; read nothing under /cvmfs (one stat of
 #               the rootfs path), create no image, no file
 #   stages      base prebuilt layers final save   (default: all but save, plus save when -o is given). Each stage is skipped
@@ -53,12 +57,13 @@ while [ $# -gt 0 ]; do
     -n) NODE="$2"; shift 2;; -w) W="$2"; shift 2;; -l) LISTS="$2"; shift 2;; -c) COND="$2"; shift 2;;
     -C) COMMIT="$2"; shift 2;; -o) OUT="$2"; shift 2;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;;
-    --print-layer-script) PRINT_LAYER=1; shift;;
+    --print-layer-script) PRINT_LAYER=layer; shift;;
+    --print-final-script) PRINT_LAYER=final; shift;;
     base|prebuilt|layers|final|save) STAGES+=("$1"); shift;;
     *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2;;
   esac
 done
-if [ "${PRINT_LAYER}" = 1 ]; then sed -n "/^layer_script() { cat <<'EOS'\$/,/^EOS\$/p" "$0" | sed '1d;$d'; exit 0; fi   # the literal text below
+if [ "${PRINT_LAYER}" != 0 ]; then sed -n "/^${PRINT_LAYER}_script() { cat <<'EOS'\$/,/^EOS\$/p" "$0" | sed '1d;$d'; exit 0; fi   # the literal text below
 [ -n "${LISTS}" ] && [ -n "${COND}" ] || { echo "build.sh: -l LISTDIR and -c CONDDIR are required (see --help)" >&2; exit 2; }
 [ ${#STAGES[@]} -gt 0 ] || { STAGES=(base prebuilt layers final); [ -z "${OUT}" ] || STAGES+=(save); }
 has_stage() { local s; for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
@@ -184,17 +189,39 @@ EOS
 final_script() { cat <<'EOS'
 #!/bin/bash
 # runs in the container: repository tarball, entry point, conditions (the same layout as containers/run3/Containerfile)
+# (IMAGE_ROOT, FINAL_CTX, FINAL_COND replace /, /ctx, /cond: for the test of this script)
 set -euo pipefail
-mkdir -p /opt/multidet/bin /opt/multidet/conditions /scratch /cvmfs; chmod 1777 /scratch
-cp /ctx/repo.tar.gz /ctx/IMAGE_INFO /opt/multidet/; cp /ctx/entrypoint.sh /opt/multidet/bin/multidet-run3
-chmod 0755 /opt/multidet/bin/multidet-run3; chmod 0644 /opt/multidet/repo.tar.gz /opt/multidet/IMAGE_INFO
-rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /opt/multidet/RPMS || true
-( cd /cond && tar --exclude=./cvmfs -cf - . ) | tar -C /opt/multidet/conditions -xpf - --no-same-owner
-[ -d /cond/cvmfs ] && ( cd /cond/cvmfs && tar -cf - . ) | tar -C /cvmfs -xpf - --no-same-owner
+R="${IMAGE_ROOT:-}"; CTX="${FINAL_CTX:-/ctx}"; COND="${FINAL_COND:-/cond}"
+# /tmp and /var/tmp have mode 0755 in the pinned rootfs: a job that does not run as root could not write there
+mkdir -p "$R/opt/multidet/bin" "$R/opt/multidet/conditions" "$R/scratch" "$R/cvmfs" "$R/tmp" "$R/var/tmp"
+chmod 1777 "$R/scratch" "$R/tmp" "$R/var/tmp"
+cp "$CTX/repo.tar.gz" "$CTX/IMAGE_INFO" "$R/opt/multidet/"; cp "$CTX/entrypoint.sh" "$R/opt/multidet/bin/multidet-run3"
+chmod 0755 "$R/opt/multidet/bin/multidet-run3"; chmod 0644 "$R/opt/multidet/repo.tar.gz" "$R/opt/multidet/IMAGE_INFO"
+rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > "$R/opt/multidet/RPMS" || true
+# The conditions set (conditions.sh): atlas/, cms/, inventory/, SUMMARY.txt, SHA256SUMS to /opt/multidet/conditions; not its
+# work area (.build, .stage) nor anything else that lies beside them. The staged ATLAS POOL payload files and their catalog
+# (<set>/atlas/atlas-condb.cern.ch) go to /cvmfs/atlas-condb.cern.ch, where the job reads them: the catalog names absolute
+# paths, and asetup points ATLAS_POOLCOND_PATH there (the set's atlas/setup.sh says so). The offline test runs had the staged
+# tree bound OVER /cvmfs/atlas-condb.cern.ch: what a software layer copied there from the repository is removed first, so
+# that the image holds at that path the staged tree and nothing else, as tested. /opt/multidet/conditions/atlas/
+# atlas-condb.cern.ch is a link to it: SHA256SUMS and atlas/poolfiles.txt of the set then check the files where they are.
+P="$COND/atlas/atlas-condb.cern.ch"; C="$R/cvmfs/atlas-condb.cern.ch"
+[ -s "$P/repo/conditions/poolcond/PoolFileCatalog.xml" ] || { echo "final: no staged POOL tree with its catalog at $P: is -c a set made by conditions.sh?"; exit 1; }
+[ -s "$COND/SHA256SUMS" ] || { echo "final: no SHA256SUMS in the conditions set: conditions.sh writes it only when every stage is verified"; exit 1; }
+grep -q '^export CORAL_DBLOOKUP_PATH="/opt/multidet/conditions/atlas"' "$COND/atlas/setup.sh" \
+  || { echo "final: atlas/setup.sh of the conditions set is not written for prefix /opt/multidet/conditions (conditions.sh paths <set> /opt/multidet/conditions)"; exit 1; }
+( cd "$COND" && tar --anchored --exclude=./atlas/atlas-condb.cern.ch -cf - ./atlas ./cms ./inventory ./SUMMARY.txt ./SHA256SUMS ) | tar -C "$R/opt/multidet/conditions" -xpf - --no-same-owner
+rm -rf "$C"; mkdir -p "$C"; ( cd "$P" && tar -cf - . ) | tar -C "$C" -xpf - --no-same-owner
+ln -sfn /cvmfs/atlas-condb.cern.ch "$R/opt/multidet/conditions/atlas/atlas-condb.cern.ch"
+# every file of the set, as it now lies in the image, against the set's checksums: the POOL files where the job reads them
+( cd "$R/opt/multidet/conditions" && grep -v '  atlas/atlas-condb\.cern\.ch/' SHA256SUMS | sha256sum --quiet -c - ) \
+  && ( cd "$R/cvmfs" && sed -n 's|  atlas/atlas-condb\.cern\.ch/|  atlas-condb.cern.ch/|p' "$COND/SHA256SUMS" | sha256sum --quiet -c - ) \
+  || { echo "final: the conditions set in the image does not match its SHA256SUMS"; exit 1; }
+echo "final: conditions set verified in the image ($(wc -l < "$COND/SHA256SUMS") checksums); $(find "$C" -type f | wc -l) files of the staged POOL tree at /cvmfs/atlas-condb.cern.ch"
 # A whole repository that the lists leave out (excludes.txt: /cvmfs/cms-ib.cern.ch, the nightly repositories, unpacked) exists
 # in the image as an EMPTY directory: that is the state the test runs had (an empty directory bound over each; scram reads
 # /cvmfs/cms-ib.cern.ch in every job). "No such directory" was never tested.
-X="${EXCLUDES_FILE:-/ctx/excludes.txt}"; if [ -s "$X" ]; then grep -E '^/cvmfs/[^/]+/?$' "$X" | sed 's|/*$||' | while read -r d; do mkdir -p "${IMAGE_ROOT:-}$d"; done; fi
+X="${EXCLUDES_FILE:-${CTX:-/ctx}/excludes.txt}"; if [ -s "$X" ]; then grep -E '^/cvmfs/[^/]+/?$' "$X" | sed 's|/*$||' | while read -r d; do mkdir -p "${IMAGE_ROOT:-}$d"; done; fi
 true
 EOS
 }
