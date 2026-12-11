@@ -1,5 +1,5 @@
 #!/bin/bash
-# scripts/qa.sh <run dir> [--out DIR] [--requested N] [--rc RC] [--concurrency MODE] [--cpus-used N] [--job-wall S] [--steps "gen atlas cms"] [--allow-missing-timing]
+# scripts/qa.sh <run dir> [--out DIR] [--requested N] [--rc RC] [--concurrency MODE] [--cpus-used N] [--job-wall S] [--steps "gen atlas cms"] [--allow-missing-timing] [--pileup-expected 0|1]
 # QA and timing of one run: runs scripts/qa.py (see its header) with the python3 of the pinned LCG view (uproot, awkward, numpy,
 # matplotlib): natively on an EL9 host, else inside the EL9 image of the host's architecture, as scripts/compare_seeds.sh does.
 # Writes <out>/timing.json and <out>/qa/ (default <out> = the run dir). Exit status 1 if a check failed; 2, and nothing written,

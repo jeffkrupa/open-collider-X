@@ -3,8 +3,8 @@
 A run directory holds atlas.log / cms.log (one "[exp] === <step>: <date> ===" line per step, then the step's wall time and
 peak RSS) and, when delivered (failed job, KEEP_LOGS=1, or while the job is still running), the per-step logs
 <exp>/log.<step> written by `/usr/bin/time -v`, and the experiments' own logs (Athena log.generate ..., cmsRun log.<step>).
-With pileup (MULTIDET_PILEUP=1) the ATLAS digitisation writes log.HITtoRDOExecutorStep<k> (AthenaMP jobs) instead of
-log.HITtoRDO: atlas_logs(), mp_job(). The transform's memory monitor output (prmon.summary.<job>.json, prmon.full.<job>): prmon().
+With pileup (MULTIDET_PILEUP=1) the ATLAS digitisation writes log.HITtoRDOExecutorStep<k> (AthenaMP jobs, or serial jobs at 1
+thread) instead of log.HITtoRDO: atlas_logs(), mp_job(), serial_pileup(). The transform's memory monitor output (prmon.summary.<job>.json, prmon.full.<job>): prmon().
 """
 import re, datetime, glob, os, json
 
@@ -43,6 +43,16 @@ def mp_job(txt):
     if not a or not s or not w: return None
     c = re.search(r"Event Chunk size in the queue is\s+'ChunkSize':(\d+)", txt)
     return {"t0": _sec(a.groups()), "t1": _sec(s[-1]), "workers": [(int(n), int(x)) for n, x in w], "chunk": int(c.group(1)) if c else None}
+
+
+def serial_pileup(txt):
+    """The event loop of a pileup digitisation run serially (ATLAS_NTHREADS=1: no AthenaMP workers, the release's
+    PileUpEventLoopMgr, which prints neither 'start processing event' nor 'done processing event'): (match of its first
+    'PileUpEventLoopMgr INFO nextEvent(): overlaying original event' line, [its 'PileUpEventLoopMgr INFO Event processing
+    successful.' lines]), with the HH:MM:SS of each as the groups, as windows() reads the Athena event lines; (None, []) if
+    the log has no such lines. Seen in the logs of Athena 25.0.72 (lxplus950 and lxplus9110, 2026-12-11)."""
+    return (re.search(r"^(\d\d):(\d\d):(\d\d) PileUpEventLoopMgr\s+INFO nextEvent\(\): overlaying original event", txt, re.M),
+            re.findall(r"^(\d\d):(\d\d):(\d\d) PileUpEventLoopMgr\s+INFO Event processing successful", txt, re.M))
 
 
 def mp_jobs(d, step):
@@ -142,7 +152,9 @@ def windows(d, starts=None, ends=False):
     successfully' when that is later than the last 'done processing event' line (a derivation prints only the first and every
     100th event, so the last such line is not the end of its loop), and a cmsRun step with a single event is kept (loop 0).
     An AthenaMP job (the sub-jobs of a pileup digitisation, see atlas_logs) has no such event lines in its log: its loop is
-    mp_job()'s t0 .. t1, from 'Workers started processing events' to the parent's 'Application Manager Stopped successfully'."""
+    mp_job()'s t0 .. t1, from 'Workers started processing events' to the parent's 'Application Manager Stopped successfully'.
+    A pileup digitisation run serially (1 thread: no workers) has none either: its loop is the first 'overlaying original
+    event' .. last 'Event processing successful' line of PileUpEventLoopMgr (serial_pileup), with the same end rule."""
     starts = starts or {}; res = {}
     for step in ATLAS_LOGS:
         tot, up, prev = 0.0, 0.0, (_tod(starts[f"atlas {step}"]) if f"atlas {step}" in starts else None)
@@ -152,6 +164,7 @@ def windows(d, starts=None, ends=False):
             a = re.search(r"^(\d\d):(\d\d):(\d\d) .*start processing event", txt, re.M)
             b = re.findall(r"^(\d\d):(\d\d):(\d\d) .*done processing event", txt, re.M)
             mp = None if a and b else mp_job(txt)
+            if not (a and b) and not mp and "AthMpEvtLoopMgr" not in txt: a, b = serial_pileup(txt)
             if mp: t0, t1 = mp["t0"], mp["t1"]
             elif not a or not b: tot = None; break
             else:

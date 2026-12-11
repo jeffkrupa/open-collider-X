@@ -80,10 +80,11 @@ else
 fi
 echo "[job] run_all rc=${rc} at $(date); collecting results"
 
-# --- QA and timing of the run (scripts/qa.sh): a failure is reported at the end (exit 50) and does not stop the delivery
+# --- QA and timing of the run (scripts/qa.sh): a failure is reported at the end (exit 50) and does not stop the delivery.
+# --pileup-expected: the job's switch; QA fails if a chain ran otherwise (check pileup_switch)
 QA_RC=0
 "${REPO}/scripts/qa.sh" "${OUT}" --out "${OUT}" --requested "${NEV}" --rc "${rc}" --concurrency "${MODE}" --cpus-used "${CPUS}" --job-wall "$(( $(date +%s) - T0 ))" \
-  --steps "${JOB_STEPS:-gen atlas cms}" || QA_RC=$?
+  --steps "${JOB_STEPS:-gen atlas cms}" --pileup-expected "${MULTIDET_PILEUP}" || QA_RC=$?
 echo "[job] qa rc=${QA_RC}"
 
 # --- collect what to keep (step logs only for a failed job, chain or QA, or KEEP_LOGS=1, see the header)

@@ -1,5 +1,5 @@
 """qa.py <run dir> [--out DIR] [--requested N] [--process P] [--rc RC] [--concurrency MODE] [--cpus-used N] [--job-wall S]
-                 [--steps "gen atlas cms"] [--allow-missing-timing]
+                 [--steps "gen atlas cms"] [--allow-missing-timing] [--pileup-expected 0|1]
 Run it with scripts/qa.sh (python3 with uproot, awkward, numpy, matplotlib from the pinned LCG view).
 
 QA and timing of ONE run (the layout of run_all.sh / of a delivery: gen/, atlas/, cms/, atlas.log, cms.log). condor/job.sh calls it
@@ -29,7 +29,8 @@ timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.
   <S>.cpu_s, <S>.cpu_efficiency         user+sys CPU time of the step and its descendants; cpu_s / (wall_s * threads)
   <S>.threads                           threads the step ran with, read from its log (Athena: "threads = N" / PerfMonMTSvc line, or
                                         "nprocs = N", the worker processes of an AthenaMP job, whichever is larger; cmsRun:
-                                        "setting # threads N"; gen: 1). atlas.1_gen and atlas.4_deriv are serial (1) whatever the job
+                                        "setting # threads N", else the step's configuration (process.options.numberOfThreads, or
+                                        with 1 thread the options PSet's numberOfThreads); gen: 1). atlas.1_gen and atlas.4_deriv are serial (1) whatever the job
                                         has: the cores given to the job are cpus_used, the ATLAS setting atlas_threads_env
   <S>.peak_rss_kb                       max RSS of the largest SINGLE process of the step (time -v). For a cmsRun step that is the step's
                                         memory. Not for an ATLAS step that runs several processes: a pileup digitisation has 4 workers
@@ -50,7 +51,9 @@ timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.
   With pileup (MULTIDET_PILEUP=1; pileup_atlas / pileup_cms say whether each chain ran with it, read from its chain script):
   atlas.3_reco.loop_s, .startup_s       the digitisation is then 4 consecutive AthenaMP jobs (log.HITtoRDOExecutorStep<k>, one per
                                         beam-spot interval): the loop of each is "Workers started processing events" to the parent's
-                                        "Application Manager Stopped"; start-up is everything else before the last loop of the step
+                                        "Application Manager Stopped"; start-up is everything else before the last loop of the step.
+                                        With ATLAS_NTHREADS=1 the 4 jobs run serially (no workers, no mp_* keys): the loop of each is
+                                        PileUpEventLoopMgr's first "overlaying original event" to "Application Manager Stopped"
   atlas.3_reco.mp_jobs, .mp_workers, .mp_chunk_size, .mp_events   those jobs, their worker processes, events handed to a worker at a time,
                                         events the workers processed
   atlas.3_reco.mp_loop_s, .mp_worker_loop_s, .mp_idle_fraction    sum of the jobs' loops; sum of the workers' own event-loop times (as the
@@ -73,6 +76,10 @@ must be present and positive; loop and start-up present and >= 0 for every step 
 the 1 s resolution of its log). A step made of AthenaMP jobs (pileup digitisation) must have mp_events = events requested: its
 loop is a sum over the sub-jobs' logs, and a missing log would shorten it unnoticed.
 --allow-missing-timing relaxes this one check only (deliveries made before the instrumentation).
+--pileup-expected 0|1 (condor/job.sh passes the job's MULTIDET_PILEUP): check "pileup_switch", that every chain run ran with
+pileup (1) or without (0), read from its chain script as pileup_atlas / pileup_cms are. Made when 1 is expected, and when 0 is
+expected but a chain ran with pileup; a job without pileup that ran without it gets no extra check. Without the option: no
+such check (a run analysed later, whose switch is not known).
 --steps "gen atlas" (condor/job.sh JOB_STEPS): a partial chain; only the experiments named are checked. A run whose events were
 replayed (run_all.sh GEN_INPUT_DIR, "generator not run" in gen.log) has no generator step: its gen.* timing is null, not a failure.
 Pileup (only for an experiment whose chain ran with MULTIDET_PILEUP=1; a job without pileup has none of these):
@@ -256,8 +263,12 @@ def threads_of(run, exp, step):
         try: m = re.search(r"setting # threads (\d+)", open(f"{run}/cms/log.{step}", errors="replace").read())
         except OSError: m = None
         if m: return int(m.group(1))
-        try: return int(re.findall(r"process\.options\.numberOfThreads = (\d+)", open(f"{run}/cms/step{step}_cfg.py").read())[-1])
-        except Exception: return None
+        try: cfg = open(f"{run}/cms/step{step}_cfg.py").read()
+        except OSError: return None
+        # cmsDriver writes "process.options.numberOfThreads = N" only for N > 1; with 1 thread (and no "setting # threads" line in
+        # the log) the options PSet's own "numberOfThreads = cms.untracked.uint32(1)" is the setting
+        m = re.findall(r"process\.options\.numberOfThreads = (\d+)", cfg) or re.findall(r"^\s*numberOfThreads = cms\.untracked\.uint32\((\d+)\)", cfg, re.M)
+        return int(m[-1]) if m else None
     n = []
     for lg in atlas_logs(run, step):
         try: txt = open(f"{run}/atlas/{lg}", errors="replace").read()
@@ -604,7 +615,8 @@ def pileup_checks(run, exps, tr, check):
 def main():
     p = argparse.ArgumentParser(); p.add_argument("run"); p.add_argument("--out"); p.add_argument("--requested", type=int); p.add_argument("--process")
     p.add_argument("--rc", type=int); p.add_argument("--concurrency"); p.add_argument("--cpus-used", type=int); p.add_argument("--job-wall", type=float)
-    p.add_argument("--allow-missing-timing", action="store_true"); p.add_argument("--steps", default="gen atlas cms"); a = p.parse_args()
+    p.add_argument("--allow-missing-timing", action="store_true"); p.add_argument("--steps", default="gen atlas cms")
+    p.add_argument("--pileup-expected", choices=("0", "1")); a = p.parse_args()
     run = a.run.rstrip("/"); out = (a.out or run).rstrip("/")
     if a.out is None and os.path.isfile(f"{run}/timing.json"):   # a delivery: its timing.json was made in the job, from logs that are not delivered
         print(f"[qa] {run}/timing.json exists and is kept (written by the job, on the machine that ran it); give --out DIR to redo the QA elsewhere"); return 2
@@ -716,6 +728,14 @@ def main():
 
     # --- pileup (only for a chain that ran with MULTIDET_PILEUP=1): the records and the sampled mu
     t["pileup_atlas"], t["pileup_cms"] = (pileup_on(run, e) if e in exps else None for e in ("atlas", "cms"))
+    # the switch the job was given (condor/job.sh --pileup-expected), against what the chains ran with: checked when pileup was
+    # expected, and whenever the two differ, so that a job without pileup keeps its checks unchanged
+    if a.pileup_expected is not None and exps:
+        want = a.pileup_expected == "1"; ran = {e: t[f"pileup_{e}"] for e in exps}; diff = [e for e in exps if ran[e] != want]
+        if want or diff:
+            check("pileup_switch", not diff, {"expected": int(want), "ran_with_pileup": ran, "mismatch": diff},
+                  f"every chain run ({', '.join(exps)}) ran {'with' if want else 'without'} pileup, as the job's MULTIDET_PILEUP={int(want)} says "
+                  "(read from its chain script: the pool options; pileup_on)")
     try: mu_test = pileup_checks(run, exps, tr, check)
     except Exception as e: mu_test = None; check("pileup_read", False, str(e).strip().splitlines()[0][:200], "the pileup records and the mu branches can be read")
 
