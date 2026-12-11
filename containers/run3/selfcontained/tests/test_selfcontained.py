@@ -14,6 +14,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(SC)))
 # To see a test fail on an earlier state of a script: a copy of that state beside the script, named in the environment
 # (build.sh finds the repository from its own place, so the copy must lie in this directory).
 BUILD_SH = os.environ.get("OCX_TEST_BUILD_SH", os.path.join(SC, "build.sh"))
+CHECK_SH = os.environ.get("OCX_TEST_CHECK_SH", os.path.join(SC, "check.sh"))
 spec =importlib.util.spec_from_file_location("mklist", os.path.join(SC, "mklist.py"))
 mk = importlib.util.module_from_spec(spec); spec.loader.exec_module(mk)
 ENOENT = "-1 ENOENT (No such file or directory)"
@@ -409,7 +410,7 @@ class EndToEnd(unittest.TestCase):
 
 class CheckSh(unittest.TestCase):
     def run_check(self, T, *opts):
-        return subprocess.run(["bash", os.path.join(SC, "check.sh"), *opts], capture_output=True, text=True, env=dict(os.environ, CHECK_ROOT=f"{T}/host", TMPDIR=T))
+        return subprocess.run(["bash", CHECK_SH, *opts], capture_output=True, text=True, env=dict(os.environ, CHECK_ROOT=f"{T}/host", TMPDIR=T))
 
     def test_missing_excluded_expected_connect(self):
         with tempfile.TemporaryDirectory() as T:
@@ -440,6 +441,25 @@ class CheckSh(unittest.TestCase):
             r = self.run_check(T, "-x", "/cvmfs/r/excl", "-N", neg, "-o", f"{T}/missing2.txt", tr)
             self.assertEqual(rd(f"{T}/missing2.txt").split(), ["/cvmfs/r/dir/rel", "/cvmfs/r/excl-other/y"])
             self.assertIn("expected from the reference traces (-N): 1", r.stdout)
+
+    def test_names_as_strace_writes_them(self):
+        """(review N2) strace writes a byte outside printable ASCII as an octal number, a quote and a backslash with a
+        backslash: a missing file with such a name must be looked up under its real name and reported."""
+        with tempfile.TemporaryDirectory() as T:
+            names = ["café.txt", "with space.txt", "back\\slash.txt", 'quo"te.txt', "tab\there.txt", "日本.root", "plain.txt", "bell\x07.txt"]
+            os.makedirs(f"{T}/host/cvmfs/r")
+            for n in names: wr(f"{T}/host/cvmfs/r/{n}", "x")
+            def strace(n):   # as strace prints a name: \" \\ \t, other bytes outside 0x20..0x7e in octal (three digits here, the short form below)
+                return "".join({34: '\\"', 92: "\\\\", 9: "\\t"}.get(b) or (chr(b) if 32 <= b < 127 else "\\%03o" % b) for b in n.encode())
+            tr = f"{T}/image.out"
+            wr(tr, "".join(f'1 openat(AT_FDCWD, "/cvmfs/r/{strace(n)}", O_RDONLY) = {ENOENT}\n' for n in names).replace("\\007.txt", "\\7.txt")
+                   + f'1 openat(AT_FDCWD, "/cvmfs/r/not\\303\\251there.txt", O_RDONLY) = {ENOENT}\n')
+            self.assertIn('"/cvmfs/r/caf\\303\\251.txt"', rd(tr)); self.assertIn('"/cvmfs/r/bell\\7.txt"', rd(tr))
+            r = subprocess.run(["bash", CHECK_SH, "-o", f"{T}/missing.txt", tr], capture_output=True, env=dict(os.environ, CHECK_ROOT=f"{T}/host", TMPDIR=T))
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            with open(f"{T}/missing.txt", "rb") as f: got = f.read().decode().splitlines()
+            self.assertEqual(sorted(got), sorted(f"/cvmfs/r/{n}" for n in names))
+            self.assertIn(b"present on the host's /cvmfs: 8  (ENOENT paths under /cvmfs: 9,", r.stdout)
 
     def test_clean(self):
         with tempfile.TemporaryDirectory() as T:

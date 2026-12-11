@@ -69,8 +69,25 @@ for f in "$@"; do cat_any "$f"; done | awk '
 
 # ---- 1. ENOENT in the image, exists on the host --------------------------------------------------------------------
 # the path of every file call that returned ENOENT, as the job named it; relative ones resolved from strace -y annotations
-awk -v relfile="$T/relative_unchecked.txt" '
-function unesc(s) { gsub(/\\"/, "\"", s); gsub(/\\\\/, "\\", s); return s }
+# strace writes a name as a C string: \" and \\, \t \r \v \f, and every byte outside printable ASCII as an octal number of one
+# to three digits (\303\251 for the two bytes of an e with acute accent). unesc gives the bytes back (LC_ALL=C: %c of a
+# number is then one byte in gawk too). A newline stays as strace wrote it: the lists here are one path per line.
+LC_ALL=C awk -v relfile="$T/relative_unchecked.txt" '
+function unesc(s,    out, i, c, n, k) {
+  if (index(s, "\\") == 0) return s
+  out = ""
+  while ((i = index(s, "\\")) > 0) {
+    out = out substr(s, 1, i - 1); c = substr(s, i + 1, 1)
+    if (c ~ /^[0-7]$/) {
+      n = 0; for (k = 1; k <= 3 && substr(s, i + k, 1) ~ /^[0-7]$/; k++) n = n * 8 + substr(s, i + k, 1)
+      out = out (n == 10 || n == 0 ? substr(s, i, k) : sprintf("%c", n)); s = substr(s, i + k)
+    } else {
+      if (c == "t") c = "\t"; else if (c == "r") c = "\r"; else if (c == "v") c = "\v"; else if (c == "f") c = "\f"; else if (c == "n") c = "\\n"
+      out = out c; s = substr(s, i + 2)
+    }
+  }
+  return out s
+}
 BEGIN { n = split("open openat openat2 creat stat lstat stat64 lstat64 newfstatat fstatat64 statx access faccessat faccessat2 readlink readlinkat execve execveat statfs statfs64 getxattr lgetxattr listxattr llistxattr chdir", a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1; nrel = 0 }
 /= -1 ENOENT/ {
   if (!match($0, /^[a-z0-9_]+\(/)) next
