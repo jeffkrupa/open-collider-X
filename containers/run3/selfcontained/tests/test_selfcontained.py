@@ -1101,6 +1101,25 @@ class EntryPoint(unittest.TestCase):
             r, job = self.run_ep(T, final="root://eos.example//eos/x/seed7")              # xrootd: not tried here (the stand-in job makes a directory of that name)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_pileup_settings_are_tried_at_the_start(self):
+        """with the repository's own scripts/common.sh in the tarball: the switch and the pool (check_pileup) before the job"""
+        with tempfile.TemporaryDirectory() as T:
+            os.makedirs(f"{T}/repo/scripts"); shutil.copy(os.path.join(REPO, "scripts", "common.sh"), f"{T}/repo/scripts/common.sh")
+            self.run_ep(T)                                                                  # makes the stand-in tarball, with common.sh
+            for env, msg in (({"MULTIDET_PILEUP": "2"}, "[multidet-run3] MULTIDET_PILEUP='2': 0 (no pileup) or 1 (pileup)"),
+                             ({"MULTIDET_PILEUP": "1"}, "[multidet-run3] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL="),
+                             ({"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/out"}, "no atlas pool file in MULTIDET_PILEUP_POOL")):
+                r, job = self.run_ep(T, env=env)
+                self.assertEqual((r.returncode, job), (2, None), (env, r.stdout, r.stderr)); self.assertIn(msg, r.stdout)
+                self.assertEqual(os.listdir(f"{T}/scratch"), [])
+            for j in ("seed100001", "seed100002"):
+                for f in ("atlas/HITS.pool.root", "cms/step1_gensim.root"): os.makedirs(os.path.dirname(f"{T}/pool/{j}/{f}"), exist_ok=True); wr(f"{T}/pool/{j}/{f}", "x")
+            for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool"}):
+                r, job = self.run_ep(T, env=env)
+                self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/seed7 min 0"), (env, r.stdout, r.stderr))
+            r, job = self.run_ep(T, env={"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool", "JOB_STEPS": "gen", "MULTIDET_SITE": ""})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

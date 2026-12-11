@@ -35,7 +35,8 @@
 # With JOB_STEPS (a partial chain, e.g. "gen") only the steps that ran are checked.
 # Exit code: 0 all fine; run_all's rc (1) if the chain failed; 50 if the chain was fine but a QA check failed (outputs, qa/,
 # timing.json and the step logs are delivered all the same, for diagnosis); +100 if the delivery failed (150: QA failed and
-# delivery failed); 2: bad keep argument, and from containers/run3/entrypoint.sh preflight.
+# delivery failed); 2: bad keep argument, a pileup setting refused at the start (scripts/common.sh check_pileup: the switch,
+# the pool), and from containers/run3/entrypoint.sh preflight.
 #
 # Self-contained: the repository arrives as repo.tar.gz (transfer_input_files) and is unpacked and built on the node, so
 # nothing on the worker depends on /eos or /afs being mounted. The final directory is a mounted path (shared filesystem,
@@ -58,6 +59,9 @@ else echo "[job] no repo.tar.gz and no usable REPO"; exit 1; fi
 export TMPDIR="${SCRATCH}" CMS_WORK_AREA="${CMS_WORK_AREA:-${SCRATCH}/cmswork}"   # a CMS_WORK_AREA set by the caller (built beforehand: self-contained image) is used and left in place
 [ "${KEEP}" = aod ] && export CMS_WRITE_AODSIM=1   # the CMS AODSIM is only written on request (cms/run_cms.sh); keep=aod needs it
 source "${REPO}/scripts/common.sh"
+# the pileup switch and pool (scripts/common.sh check_pileup), here because with < 8 cores the CMS chain starts only after the
+# ATLAS chain: a refused setting stops the job now, exit status 2, nothing delivered (run_all.sh checks again)
+check_pileup job "${JOB_STEPS:-gen atlas cms}" || exit 2
 OUT="${SCRATCH}/${PROC}_seed${SEED}_n${NEV}"
 
 # --- run: with < 8 cores ATLAS then CMS sequentially using all cores, else concurrently with 4+4 threads.

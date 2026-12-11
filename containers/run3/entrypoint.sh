@@ -120,6 +120,14 @@ if [ -n "${MULTIDET_SITE:-}" ]; then
   done <<< "${SITE_ENV}"
 fi
 
+# pileup: the switch (MULTIDET_PILEUP, its default is in scripts/common.sh of the repository being run) and, with pileup, the pool
+# that must be bound into the container (-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>), checked by that repository's
+# check_pileup before anything runs (exit code 2). A repository without scripts/common.sh (a stand-in) is left to the job.
+if COMMON_SH="$(from_tar scripts/common.sh)" && [ -n "${COMMON_SH}" ]; then
+  PU="$(bash -c "${COMMON_SH}"$'\n''check_pileup multidet-run3 "$1"' check_pileup "${JOB_STEPS:-gen atlas cms}" 2>&1)" || { echo "${PU}"; exit 2; }
+  [ -z "${PU}" ] || echo "${PU}"
+else echo "[multidet-run3] no scripts/common.sh in ${REPO_TARBALL}: the pileup settings are checked by the job"; fi
+
 # cores: explicit, else the cgroup CPU quota (docker --cpus, Kubernetes limits), else what the scheduler pinned us to
 cgroup_cpus() {
   local q="" p=""

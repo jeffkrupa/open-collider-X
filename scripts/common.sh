@@ -51,6 +51,45 @@ check_pool_paths() {
   local tag="$1" p; shift
   for p in "$@"; do case "$p" in *[!A-Za-z0-9_./+=-]*) echo "[${tag}] MULTIDET_PILEUP_POOL: '$p' has a character outside A-Za-z0-9_./+=- (pool paths are written into the chain script unquoted)"; return 1;; esac; done
 }
+# pool_files <pool dir> <atlas|cms>: the pool files of one detector, one per line, as atlas/run_atlas.sh and cms/run_cms.sh
+# take them: <pool>/atlas/HITS.pool.root (<pool>/cms/step1_gensim.root) if it is there and not empty, else every
+# <pool>/*/atlas/HITS.pool.root (<pool>/*/cms/step1_gensim.root) in sorted order; nothing if there is none.
+pool_files() {
+  local rel=atlas/HITS.pool.root f; [ "$2" = cms ] && rel=cms/step1_gensim.root
+  if [ -s "$1/${rel}" ]; then echo "$1/${rel}"; return 0; fi
+  for f in "$1"/*/"${rel}"; do [ -e "$f" ] && echo "$f"; done | LC_ALL=C sort
+}
+# check_pileup <tag> [<steps>]: the pileup settings of a job, checked before anything runs (run_all.sh before the generator,
+# condor/job.sh and containers/run3/entrypoint.sh before the job starts): MULTIDET_PILEUP is 0 or 1, and with 1, for the
+# detectors among <steps> (default "gen atlas cms") whose chain will mix (atlas without ATLAS_STOP_AFTER=sim, cms without
+# CMS_STOP_AFTER=sim): MULTIDET_PILEUP_POOL is a readable directory, it holds that detector's pool files (pool_files), none
+# empty or unreadable, only A-Za-z0-9_./+=- in their paths, and CMS_NTHREADS is at most 64. The detector scripts make
+# their own checks as well. Prints the reason and returns 1 when a setting is refused; prints nothing when all is well.
+check_pileup() {
+  local tag="$1" steps=" ${2-gen atlas cms} " dets="" d pool files f
+  case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[${tag}] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 (no pileup) or 1 (pileup)"; return 1;; esac
+  [ "${MULTIDET_PILEUP}" = 1 ] || return 0
+  [[ "${steps}" != *" atlas "* ]] || [ "${ATLAS_STOP_AFTER:-}" = sim ] || dets="${dets} atlas"
+  [[ "${steps}" != *" cms "* ]] || [ "${CMS_STOP_AFTER:-}" = sim ] || dets="${dets} cms"
+  [ -n "${dets}" ] || return 0
+  pool="${MULTIDET_PILEUP_POOL:-}"
+  [ -n "${pool}" ] && [ -d "${pool}" ] && [ -r "${pool}" ] && [ -x "${pool}" ] || {
+    echo "[${tag}] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=<a readable directory written by pileup/build_pool.sh, or a directory of such directories> (got '${pool}'); MULTIDET_PILEUP=0 turns pileup off"; return 1; }
+  pool="$(cd "${pool}" && pwd)"; check_pool_paths "${tag}" "${pool}" || return 1
+  for d in ${dets}; do
+    files="$(pool_files "${pool}" "${d}")"
+    [ -n "${files}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: no ${d} pool file in MULTIDET_PILEUP_POOL=${pool} (${d}/$([ "${d}" = cms ] && echo step1_gensim.root || echo HITS.pool.root) or */${d}/...)"; return 1; }
+    while IFS= read -r f; do
+      check_pool_paths "${tag}" "${f}" || return 1
+      [ -s "${f}" ] && [ -r "${f}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: ${d} pool file ${f} is empty or cannot be read"; return 1; }
+    done <<< "${files}"
+  done
+  if [[ " ${dets} " == *" cms "* ]] && [ -n "${CMS_NTHREADS:-}" ]; then
+    case "${CMS_NTHREADS}" in *[!0-9]*) echo "[${tag}] CMS_NTHREADS='${CMS_NTHREADS}': a positive integer"; return 1;; esac
+    [ "${CMS_NTHREADS}" -le 64 ] 2>/dev/null || { echo "[${tag}] MULTIDET_PILEUP=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; return 1; }
+  fi
+  return 0
+}
 
 # Bind mounts every containerised step needs on this site: CVMFS (software), EOS + the Kerberos
 # credential cache (EOS FUSE authorises container processes through the host's krb5 ticket in

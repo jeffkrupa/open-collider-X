@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Tests of the pileup checks of scripts/common.sh: the one default of the switch, check_pileup (the preflight that run_all.sh,
+condor/job.sh and containers/run3/entrypoint.sh run before anything else) and pool_files. No release, no /cvmfs, no network:
+
+    python3 -I -B scripts/tests/test_pileup_checks.py
+
+Each test is a known answer: a small pool of empty or one-byte stand-in files laid out as pileup/build_pool.sh lays out a
+pool, a setting, and the answer the run scripts must give (refused with a message, or accepted without a word).
+"""
+import os, re, subprocess, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+COMMON = os.path.join(REPO, "scripts", "common.sh")
+
+
+def sh(script, env=None):
+    """run `script` in bash after sourcing scripts/common.sh, with a clean environment plus `env`; -> (exit status, output)"""
+    e = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"}; e.update(env or {})
+    r = subprocess.run(["bash", "-c", f'source "{COMMON}"; {script}'], capture_output=True, text=True, env=e)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def touch(path, data=b"x"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f: f.write(data)
+
+
+def pool(T, jobs=("seed100001", "seed100002"), dets=("atlas", "cms"), name="pool"):
+    """a pool as pileup/build_pool.sh writes it: <pool>/<job>/atlas/HITS.pool.root, <pool>/<job>/cms/step1_gensim.root"""
+    p = os.path.join(T, name)
+    for j in jobs:
+        if "atlas" in dets: touch(f"{p}/{j}/atlas/HITS.pool.root")
+        if "cms" in dets: touch(f"{p}/{j}/cms/step1_gensim.root")
+    os.makedirs(p, exist_ok=True); return p
+
+
+class Default(unittest.TestCase):
+    def test_one_default_exported(self):
+        for env, want in (({}, "0"), ({"MULTIDET_PILEUP": ""}, "0"), ({"MULTIDET_PILEUP": "0"}, "0"), ({"MULTIDET_PILEUP": "1"}, "1")):
+            rc, out = sh('bash -c \'echo "$MULTIDET_PILEUP"\'', env)              # a child process sees it: exported
+            self.assertEqual((rc, out), (0, want), env)
+
+    def test_no_other_script_has_a_default(self):
+        """the default is written once (scripts/common.sh); a ${MULTIDET_PILEUP:-...} anywhere else would be a second one"""
+        hits = []
+        walk = [(REPO, [], ["run_all.sh"])] + [w for top in ("atlas", "cms", "condor", "config", "containers", "gen", "pileup", "scripts", "slurm")
+                                               for w in os.walk(os.path.join(REPO, top))]   # the source directories only
+        for d, _, fs in walk:
+            if "/build" in d[len(REPO):] or d.endswith("/tests"): continue   # tests name the pattern themselves
+            for f in fs:
+                if f.endswith((".sh", ".py", ".sbatch")) or f in ("Containerfile",):
+                    with open(os.path.join(d, f), errors="replace") as fh: txt = fh.read()
+                    hits += [f"{os.path.relpath(os.path.join(d, f), REPO)}: {m}" for m in re.findall(r"\$\{MULTIDET_PILEUP:?[-=][^}]*\}", txt)]
+        self.assertEqual(hits, ['scripts/common.sh: ${MULTIDET_PILEUP:-0}'])
+
+
+class CheckPileup(unittest.TestCase):
+    def test_switch_values(self):
+        for v in ("true", "2", "yes", " 1", "1 ", "on", "01"):
+            rc, out = sh("check_pileup t", {"MULTIDET_PILEUP": v})
+            self.assertEqual(rc, 1, v); self.assertIn(f"MULTIDET_PILEUP='{v}': 0 (no pileup) or 1 (pileup)", out)
+        for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "0", "MULTIDET_PILEUP_POOL": "/no/such/dir"}):
+            self.assertEqual(sh("check_pileup t", env), (0, ""), env)            # off: the pool is not looked at
+
+    def test_pool_layouts(self):
+        with tempfile.TemporaryDirectory() as T:
+            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}
+            self.assertEqual(sh("check_pileup t", on), (0, ""))
+            self.assertEqual(sh("check_pileup t", dict(on, MULTIDET_PILEUP_POOL=f"{p}/seed100001")), (0, ""))   # one job directory
+            self.assertEqual(sh("check_pileup t 'gen atlas cms'", dict(on, MULTIDET_PILEUP_POOL=p + "/")), (0, ""))
+            for env, msg in (({"MULTIDET_PILEUP": "1"}, "needs MULTIDET_PILEUP_POOL=<a readable directory"),
+                             (dict(on, MULTIDET_PILEUP_POOL=f"{T}/nothing"), f"(got '{T}/nothing')"),
+                             (dict(on, MULTIDET_PILEUP_POOL=f"{p}/seed100001/atlas/HITS.pool.root"), "needs MULTIDET_PILEUP_POOL")):
+                rc, out = sh("check_pileup t", env); self.assertEqual(rc, 1, env); self.assertIn(msg, out)
+            os.makedirs(f"{T}/empty")
+            rc, out = sh("check_pileup t", dict(on, MULTIDET_PILEUP_POOL=f"{T}/empty"))
+            self.assertEqual(rc, 1); self.assertIn(f"no atlas pool file in MULTIDET_PILEUP_POOL={T}/empty", out)
+
+    def test_detectors_of_the_steps(self):
+        with tempfile.TemporaryDirectory() as T:
+            a = pool(T, dets=("atlas",), name="a"); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": a}
+            rc, out = sh("check_pileup t", on); self.assertEqual(rc, 1); self.assertIn(f"no cms pool file in MULTIDET_PILEUP_POOL={a}", out)
+            self.assertEqual(sh("check_pileup t 'gen atlas'", on), (0, ""))
+            self.assertEqual(sh("check_pileup t gen", {"MULTIDET_PILEUP": "1"}), (0, ""))                    # no detector: no pool needed
+            self.assertEqual(sh("check_pileup t ''", {"MULTIDET_PILEUP": "1"}), (0, ""))
+            self.assertEqual(sh("check_pileup t", {"MULTIDET_PILEUP": "1", "ATLAS_STOP_AFTER": "sim", "CMS_STOP_AFTER": "sim"}), (0, ""))   # pool jobs
+            rc, out = sh("check_pileup t", dict(on, ATLAS_STOP_AFTER="sim")); self.assertIn("no cms pool file", out)
+
+    def test_pool_files(self):
+        with tempfile.TemporaryDirectory() as T:
+            p = pool(T, jobs=("b", "a", "B", "a_00001", "a_00000"))
+            for f in ("x/atlas/HITS.pool.root.part", "y/cms/other.root"): touch(f"{p}/{f}")
+            rc, out = sh(f"pool_files {p} cms")
+            self.assertEqual(out.split("\n"), [f"{p}/{j}/cms/step1_gensim.root" for j in ("B", "a", "a_00000", "a_00001", "b")])   # LC_ALL=C order
+            touch(f"{p}/atlas/HITS.pool.root")                                    # a file at the top: then that one alone, as run_atlas.sh
+            self.assertEqual(sh(f"pool_files {p} atlas"), (0, f"{p}/atlas/HITS.pool.root"))
+            touch(f"{p}/cms/step1_gensim.root", b"")                              # empty at the top: the job directories, as run_cms.sh
+            self.assertEqual(len(sh(f"pool_files {p} cms")[1].split("\n")), 5)
+            self.assertEqual(sh(f"pool_files {T}/none atlas"), (0, ""))
+
+    def test_bad_files(self):
+        with tempfile.TemporaryDirectory() as T:
+            p = pool(T); on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p}
+            touch(f"{p}/seed100002/cms/step1_gensim.root", b"")
+            rc, out = sh("check_pileup t", on); self.assertEqual(rc, 1); self.assertIn(f"cms pool file {p}/seed100002/cms/step1_gensim.root is empty or cannot be read", out)
+            self.assertEqual(sh("check_pileup t 'gen atlas'", on), (0, ""))
+            q = pool(T, name="with space"); rc, out = sh("check_pileup t", dict(on, MULTIDET_PILEUP_POOL=q))
+            self.assertEqual(rc, 1); self.assertIn("has a character outside A-Za-z0-9_./+=-", out)
+            r = pool(T, jobs=("j;k",), name="r"); rc, out = sh("check_pileup t", dict(on, MULTIDET_PILEUP_POOL=r))
+            self.assertEqual(rc, 1); self.assertIn("j;k/atlas/HITS.pool.root' has a character outside", out)
+
+    def test_cms_threads(self):
+        with tempfile.TemporaryDirectory() as T:
+            on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": pool(T)}
+            self.assertEqual(sh("check_pileup t", dict(on, CMS_NTHREADS="64")), (0, ""))
+            rc, out = sh("check_pileup t", dict(on, CMS_NTHREADS="65")); self.assertEqual(rc, 1); self.assertIn("CMS_NTHREADS=65: at most 64", out)
+            rc, out = sh("check_pileup t", dict(on, CMS_NTHREADS="4x")); self.assertEqual(rc, 1); self.assertIn("CMS_NTHREADS='4x'", out)
+            self.assertEqual(sh("check_pileup t 'gen atlas'", dict(on, CMS_NTHREADS="65")), (0, ""))           # no CMS chain
+            self.assertEqual(sh("check_pileup t", {"MULTIDET_PILEUP": "0", "CMS_NTHREADS": "65"}), (0, ""))   # without pileup no limit
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

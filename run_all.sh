@@ -28,6 +28,9 @@ CARD="${REPO}/config/pythia/${PROC}.cmnd"; [ -f "${CARD}" ] || { echo "[run_all]
 ECM="$(awk -F= '/^[[:space:]]*Beams:eCM/ {v = $2; sub(/!.*/, "", v); print v + 0; exit}' "${CARD}")"
 [ "${ECM}" = 13600 ] || { echo "[run_all] ${PROC}: Beams:eCM = ${ECM:-not set}; this repository runs 13.6 TeV (Run 3) cards only"; exit 1; }
 for s in ${STEPS}; do case "${s}" in gen|atlas|cms) ;; *) echo "[run_all] unknown step '${s}' (gen, atlas, cms)"; exit 1;; esac; done
+# The pileup switch and, with pileup, the pool of the detectors that will mix (scripts/common.sh check_pileup): refused here,
+# before the generator runs, with exit status 2; the detector scripts check again
+check_pileup run_all "${STEPS}" || exit 2
 # MULTIDET_PILEUP=1: the ATLAS chain refuses fewer than 4 events (scripts/common.sh); refused here, before the generator runs
 [ "${MULTIDET_PILEUP}" != 1 ] || [[ " ${STEPS} " != *" atlas "* ]] || [ "${ATLAS_STOP_AFTER:-}" = sim ] || check_pileup_nevents run_all "${NEV}" || exit 1
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
