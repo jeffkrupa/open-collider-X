@@ -485,5 +485,68 @@ class LayerScript(unittest.TestCase):
             self.assertTrue(os.path.islink(f"{dst}/r/keep/link"))
 
 
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(SC)))
+# To see a test fail on an earlier state of a script: a copy of that state beside the script, named in the environment
+# (build.sh finds the repository from its own place, so the copy must lie in this directory).
+BUILD_SH = os.environ.get("OCX_TEST_BUILD_SH", os.path.join(SC, "build.sh"))
+FAKE_PODMAN = r"""#!/bin/bash
+# a podman that runs nothing: `image exists` answers from the file $SHIM_IMAGES (one tag per line), every call is logged
+echo "$*" >> "$SHIM_LOG"
+case "$1 $2" in
+  "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
+  "info --format") echo "$SHIM_STORE";;
+  *) exit 0;;
+esac
+"""
+
+
+@unittest.skipUnless(os.path.exists(os.path.join(REPO, ".git")), "build.sh reads the commit from the git checkout")
+class BuildSh(unittest.TestCase):
+    """build.sh --dry-run with a podman that runs nothing: the commands of a build as it would run them. No image is made,
+    nothing under /cvmfs is read (BUILD_TEST_ROOTFS and BUILD_TEST_CVMFS name empty directories)."""
+
+    def inputs(self, T):
+        lists, cond = f"{T}/lists", f"{T}/cond"
+        for d in (lists, f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions/poolcond", f"{cond}/cms", f"{T}/rootfs", f"{T}/cvmfs/a.test", f"{T}/cvmfs/b.test", f"{T}/store"):
+            os.makedirs(d)
+        wr(f"{lists}/layers.txt", "l1\nl2\n"); wr(f"{lists}/arch.txt", os.uname().machine + "\n")
+        wr(f"{lists}/l1.list", "/cvmfs/a.test/f\n"); wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n")
+        wr(f"{lists}/dirs_whole.txt", "# layer\tdir\nl1\t/cvmfs/a.test/whole\ttoy\n"); wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\n")
+        wr(f"{lists}/excludes.txt", "# left out\n/cvmfs/left-out.test\n")
+        wr(f"{lists}/summary.txt", "layer               files  symlinks    dirs  traced GB   whole/sibling dirs  known GB  unknown  layer GB\n"
+                                   "l1                      1         0       0       1.00                    1      2.00        0      3.00\n"
+                                   "l2                      1         0       0       5.00                    0      0.00        0      5.00\n"
+                                   "TOTAL                   2         0       0       6.00                    1                  0      8.00\nTOTAL_BYTES 8000000000\n")
+        wr(f"{cond}/atlas/atlas-condb.cern.ch/repo/conditions/poolcond/PoolFileCatalog.xml", "<catalog/>\n")
+        wr(f"{cond}/atlas/setup.sh", 'export CORAL_DBLOOKUP_PATH="/opt/multidet/conditions/atlas"\n'); wr(f"{cond}/atlas/dblookup.xml", "<servicelist/>\n")
+        wr(f"{cond}/atlas/poolfiles.txt", ""); wr(f"{cond}/cms/gt.db", "gt\n")
+        wr(f"{cond}/SHA256SUMS", "0000  cms/gt.db\n")
+        wr(f"{T}/podman", FAKE_PODMAN); os.chmod(f"{T}/podman", 0o755); wr(f"{T}/images", "")
+        return lists, cond
+
+    def dry(self, T, *args, lists=None, cond=None, env=None):
+        e = dict(os.environ, PODMAN=f"{T}/podman", SHIM_LOG=f"{T}/podman.log", SHIM_IMAGES=f"{T}/images", SHIM_STORE=f"{T}/store",
+                 BUILD_TEST_ROOTFS=f"{T}/rootfs", BUILD_TEST_CVMFS=f"{T}/cvmfs", TMPDIR=T)
+        e.update(env or {})
+        return subprocess.run(["bash", BUILD_SH, "--dry-run", "-l", lists or f"{T}/lists", "-c", cond or f"{T}/cond", "-w", f"{T}/w", *args],
+                              capture_output=True, text=True, env=e)
+
+    def commands(self, r):
+        return [l[2:] for l in r.stdout.splitlines() if l.startswith("+ ")]
+
+    def test_every_container_of_the_build_runs_without_selinux_labels(self):
+        """(review B2) SELinux enforcing: a bind from /tmp is unreadable in the container without --security-opt label=disable."""
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T)
+            r = self.dry(T, "-o", f"{T}/out.tar.zst")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            runs = [c for c in self.commands(r) if " run " in c]
+            self.assertGreaterEqual(len(runs), 4, r.stdout)          # prebuilt, two layers, final
+            for c in runs:
+                self.assertIn(" --security-opt label=disable ", c)
+                self.assertIn(" --network none ", c)
+                self.assertNotRegex(c, r":[a-z,]*\bz\b", c)          # never relabel a host directory
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

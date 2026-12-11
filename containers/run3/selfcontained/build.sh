@@ -26,6 +26,12 @@
 # and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
 # podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
 # multidet-run3:<tag> <process> <seed> <n> <final dir> ...` and `zstd -dc OUT | docker load`.
+# SELinux: where it is enforcing (`getenforce`; lxplus is such a host), a directory bound from /tmp or from a home directory can be
+# neither read nor written in the container unless the run has `--security-opt label=disable` (podman and docker both have the
+# option). Every `podman run` of this build has it, and a run of the image on such a host needs it too, next to its -v options
+# (`podman run --rm --network none --security-opt label=disable -v <out>:/out -v <scratch>:/scratch multidet-run3:<tag> ...`).
+# On a host without SELinux it is not needed and changes nothing. Do not use `:z` on a bind instead: it relabels the host's
+# directory, which must never happen to /cvmfs.
 #
 # Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
 # and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage and in `prebuilt` (the
@@ -72,6 +78,7 @@ PRE_TAG="${NAME}-stage:prebuilt-${ARCH}"
 FINAL_TAG="${NAME}-run3:${C7}-sc-${ARCH}"
 GEN_BIN=/opt/multidet/gen/gen_hepmc; CMS_WORK_AREA=/opt/multidet/cmswork
 PODMAN="${PODMAN:-podman}"
+RUNOPTS="--network none --security-opt label=disable"   # every container of the build: no network; binds readable under SELinux (see the header)
 
 say() { echo "# $*"; }
 doit() {   # print the command; run it unless --dry-run (bash -o pipefail -c, so a pipeline fails with its first failing part)
@@ -181,7 +188,7 @@ if has_stage prebuilt; then
   else
     prepare_src; emit_script prebuilt.sh prebuilt_script
     doit "${PODMAN} rm -f ocx-prebuilt >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-prebuilt --network none -v ${CVMFS}:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
+    doit "${PODMAN} run --name ocx-prebuilt ${RUNOPTS} -v ${CVMFS}:/cvmfs:ro -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
     doit "${PODMAN} commit --format docker --message 'prebuilt gen_hepmc and CMSSW work area' ocx-prebuilt ${PRE_TAG} && ${PODMAN} rm ocx-prebuilt"
   fi
 fi
@@ -194,7 +201,7 @@ if has_stage layers; then
     say "stage layers: ${l} -> ${t}"
     if tag_exists "${t}"; then say "skip: ${t} exists"; PREV="${t}"; continue; fi
     doit "${PODMAN} rm -f ocx-layer >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-layer --network none -v ${CVMFS}:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
+    doit "${PODMAN} run --name ocx-layer ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
     doit "${PODMAN} commit --format docker --message 'software layer ${l}' ocx-layer ${t} && ${PODMAN} rm ocx-layer"
     PREV="${t}"
   done
@@ -214,7 +221,7 @@ if has_stage final; then
     doit "cp '${LISTS}/excludes.txt' '${CTX}/excludes.txt'"
     emit_script final.sh final_script
     doit "${PODMAN} rm -f ocx-final >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-final --network none -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
+    doit "${PODMAN} run --name ocx-final ${RUNOPTS} -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
     doit "${PODMAN} commit --format docker --message 'conditions, repository ${C7}' --change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]' ocx-final ${FINAL_TAG} && ${PODMAN} rm ocx-final"
   fi
 fi
