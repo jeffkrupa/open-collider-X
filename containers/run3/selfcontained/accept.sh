@@ -40,7 +40,9 @@
 #       in A2, seen by a runtime that maps no users. Then the 5-event job of A3, not traced.
 #
 # On a host where SELinux is enforcing (`getenforce`) every run with a bind gets --security-opt label=disable (see build.sh).
-# Nothing here reads /cvmfs except check.sh (one stat per path the job missed) and compare_seeds.sh (python from the LCG view).
+# Nothing here reads /cvmfs except A4 (check.sh: one stat per path the job missed; and one stat of the top directory of each
+# repository the lists name, every 20 s while it runs, so that autofs keeps them mounted) and A5 (compare_seeds.sh: python from
+# the LCG view).
 set -uo pipefail
 SC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; REPO="$(cd "${SC}/../../.." && pwd)"
 STEPS=""; LISTS=""; BASE=""; REFSEED="${REPO}/reference/x86_64/ttbar_13p6TeV/seed150000"; ARCHIVE=""; R=podman; CPUS=8
@@ -204,8 +206,16 @@ a4() {
   [ -d /cvmfs/atlas.cern.ch/repo ] || { fail "/cvmfs is not mounted on this host: check.sh has nothing to compare with"; end; return; }
   for l in "$d"/atlas/log.* "$d"/cms/log.* "$d"/atlas.log "$d"/cms.log; do [ ! -f "$l" ] || logs+=(-l "$l"); done
   [ ${#logs[@]} -gt 0 ] || fail "no step logs in $d (the job runs with KEEP_LOGS=1)"
+  # check.sh looks a path up only if its repository is a CVMFS mount at that moment (/proc/mounts), and autofs unmounts a repository
+  # that is idle for a minute: the repositories the lists name are kept mounted while it runs (one stat each, every 20 s)
+  local repos r keeper
+  repos="$(cat "${LISTS}"/*.list 2>/dev/null | awk -F/ '$2 == "cvmfs" && $3 != "" {print $3}' | sort -u | tr '\n' ' ')"
+  for r in ${repos}; do ls -d "/cvmfs/$r/." >/dev/null 2>&1 || fail "repository $r does not mount on this host (cvmfs_config probe $r)"; done
+  ( trap 'kill $! 2>/dev/null; exit 0' TERM; while :; do sleep 20 & wait $!; for r in ${repos}; do ls -d "/cvmfs/$r/." >/dev/null 2>&1; done; done ) & keeper=$!
   bash "${SC}/check.sh" -N "${LISTS}/enoent.txt.gz" -X "${LISTS}/excludes.txt" -x /cvmfs/atlas-condb.cern.ch/repo/conditions/logDir/lastUpdate \
     ${logs[@]+"${logs[@]}"} -o "$O/missing.txt" "$O/out/trace.out" > "$O/logs/A4_check.txt" 2>&1 || rc=$?
+  kill "${keeper}" 2>/dev/null; wait "${keeper}" 2>/dev/null
+  info "repositories kept mounted for the check: ${repos:-none}"
   info "$(grep '^== ' "$O/logs/A4_check.txt" | cut -c1-260 | tr '\n' '|')"
   [ "$rc" = 0 ] && pass "$(tail -1 "$O/logs/A4_check.txt")" || fail "check.sh exit code ${rc}: $(tail -1 "$O/logs/A4_check.txt"); lists in $O/logs/A4_check.txt, missing paths in $O/missing.txt"
   end
