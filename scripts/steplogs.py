@@ -3,13 +3,75 @@
 A run directory holds atlas.log / cms.log (one "[exp] === <step>: <date> ===" line per step, then the step's wall time and
 peak RSS) and, when delivered (failed job, KEEP_LOGS=1, or while the job is still running), the per-step logs
 <exp>/log.<step> written by `/usr/bin/time -v`, and the experiments' own logs (Athena log.generate ..., cmsRun log.<step>).
+With pileup (MULTIDET_PILEUP=1) the ATLAS digitisation writes log.HITtoRDOExecutorStep<k> (AthenaMP jobs) instead of
+log.HITtoRDO: atlas_logs(), mp_job(). The transform's memory monitor output (prmon.summary.<job>.json, prmon.full.<job>): prmon().
 """
-import re, datetime
+import re, datetime, glob, os, json
 
 MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 # Athena sub-logs of each ATLAS step (a transform writes one log per sub-step)
 ATLAS_LOGS = {"1_gen": ["log.generate"], "2_sim": ["log.EVNTtoHITS"], "3_reco": ["log.HITtoRDO", "log.RAWtoALL"], "4_deriv": ["log.Derivation"]}
 CMS_STEPS = ("1_gensim", "2_digiraw", "3_reco", "4_nano")
+
+
+def atlas_logs(d, step):
+    """the Athena logs of an ATLAS step, in the order the jobs ran: ATLAS_LOGS, except that a pileup digitisation
+    (atlas/run_atlas.sh with MULTIDET_PILEUP=1) runs as consecutive AthenaMP jobs, one per beam-spot interval, and writes
+    log.HITtoRDOExecutorStep0, 1, ... in place of log.HITtoRDO. Each of those is the log of the parent process; it holds the
+    workers' logs too (athenaMP-workers-HITtoRDOExecutorStep<k>-h2r/worker_<i>/AthenaMP.log are copied into it at the end)."""
+    out = []
+    for lg in ATLAS_LOGS.get(step, []):
+        sub = [] if lg != "log.HITtoRDO" or os.path.isfile(f"{d}/atlas/{lg}") else \
+            sorted((int(m.group(1)), m.group(0)) for m in (re.fullmatch(r"log\.HITtoRDOExecutorStep(\d+)", os.path.basename(f)) for f in glob.glob(f"{d}/atlas/log.HITtoRDOExecutorStep*")) if m)
+        out += [name for _, name in sub] if sub else [lg]
+    return out
+
+
+def _sec(g): return int(g[0]) * 3600 + int(g[1]) * 60 + int(g[2])
+
+
+def mp_job(txt):
+    """An AthenaMP job from the text of its parent log, None if the log is not one. Keys:
+      t0, t1    second of the day of 'Workers started processing events' and of the parent's 'Application Manager Stopped
+                successfully' (its last such line; the workers' own copies of that line come before it): the job's event loop,
+                from the moment the workers take their first events to the moment all have ended and their logs are collected
+      workers   [(events processed, event-loop seconds)] per worker process, as the parent reports them at the end
+      chunk     events handed to a worker at a time (the event counter's line; None if the workers' logs were not collected)"""
+    a = re.search(r"^(\d\d):(\d\d):(\d\d) AthMpEvtLoopMgr\S*\s+INFO Workers started processing events", txt, re.M)
+    s = re.findall(r"^(\d\d):(\d\d):(\d\d) .*Application Manager Stopped successfully", txt, re.M)
+    w = re.findall(r"\*\*\* Process PID=\d+\. Status \w+\. Number of events processed: (\d+), Event Loop Time: (\d+)sec", txt)
+    if not a or not s or not w: return None
+    c = re.search(r"Event Chunk size in the queue is\s+'ChunkSize':(\d+)", txt)
+    return {"t0": _sec(a.groups()), "t1": _sec(s[-1]), "workers": [(int(n), int(x)) for n, x in w], "chunk": int(c.group(1)) if c else None}
+
+
+def mp_jobs(d, step):
+    """[(log name, mp_job)] for the AthenaMP jobs among the logs of an ATLAS step ([] for a step without any)"""
+    out = []
+    for lg in atlas_logs(d, step):
+        try: j = mp_job(open(f"{d}/atlas/{lg}", errors="replace").read())
+        except OSError: continue
+        if j: out.append((lg, j))
+    return out
+
+
+def prmon(d, step):
+    """Memory of an ATLAS step from the release's own monitor (prmon, started by the transform for every Athena job; it sums
+    over the job's process tree every 30 s): {'pss_kb', 'rss_kb': the largest summed proportional / resident set size of any
+    Athena job of the step, 'job': that job's name, 'series': {job: [(epoch s, PSS kB)]}}. Read from prmon.summary.<job>.json
+    and prmon.full.<job> next to the logs; None where there is no such file (a delivery without them, another release)."""
+    res = {"pss_kb": None, "rss_kb": None, "job": None, "series": {}}
+    for lg in atlas_logs(d, step):
+        name = lg[len("log."):]
+        try: mx = json.load(open(f"{d}/atlas/prmon.summary.{name}.json"))["Max"]
+        except Exception: mx = None
+        if mx and mx.get("pss") is not None and (res["pss_kb"] is None or mx["pss"] > res["pss_kb"]): res.update(pss_kb=int(mx["pss"]), rss_kb=int(mx.get("rss", 0)) or None, job=name)
+        try:
+            rows = [l.split() for l in open(f"{d}/atlas/prmon.full.{name}")]
+            i, j = rows[0].index("Time"), rows[0].index("pss")
+            res["series"][name] = [(int(r[i]), int(r[j])) for r in rows[1:] if len(r) > max(i, j)]
+        except Exception: pass
+    return res
 
 
 def hms(s):
@@ -42,17 +104,29 @@ def timev(path):
     return out
 
 
+_DATE = r"\w{3} (\w{3}) +(\d+) (\d\d):(\d\d):(\d\d)( [AP]M)? \w+ (\d{4})"   # `date`; with a 12-hour locale (en_US) "09:17:25 PM"
+
+
+def _dt(g): return datetime.datetime(int(g[6]), MONTHS[g[0]], int(g[1]), int(g[2]) % 12 + 12 * (g[5] == " PM") if g[5] else int(g[2]), int(g[3]), int(g[4]))
+
+
 def marks(log):
     """({step: start datetime}, datetime of the '[exp] done:' line or None) from atlas.log / cms.log"""
     starts, done = {}, None
     try: txt = open(log, errors="replace").read()
     except OSError: return starts, done
-    pat = r"\w{3} (\w{3}) +(\d+) (\d\d):(\d\d):(\d\d)( [AP]M)? \w+ (\d{4})"   # `date`; with a 12-hour locale (en_US) "09:17:25 PM"
-    dt = lambda g: datetime.datetime(int(g[6]), MONTHS[g[0]], int(g[1]), int(g[2]) % 12 + 12 * (g[5] == " PM") if g[5] else int(g[2]), int(g[3]), int(g[4]))
-    for m in re.finditer(r"\[\w+\] === (\S+): " + pat + r" ===", txt): starts[m.group(1)] = dt(m.groups()[1:])
-    m = re.search(r"\[\w+\] done: " + pat, txt)
-    if m: done = dt(m.groups())
+    for m in re.finditer(r"\[\w+\] === (\S+): " + _DATE + r" ===", txt): starts[m.group(1)] = _dt(m.groups()[1:])
+    m = re.search(r"\[\w+\] done: " + _DATE, txt)
+    if m: done = _dt(m.groups())
     return starts, done
+
+
+def line_time(log, text):
+    """datetime of the last line '[exp] <text>, <date>' of atlas.log / cms.log (`text` is a regular expression), None if there is none:
+    the start of something the chain runs between two steps, such as the ATLAS pileup record"""
+    try: m = re.findall(r"\[\w+\] " + text + ", " + _DATE, open(log, errors="replace").read())
+    except OSError: return None
+    return _dt(m[-1]) if m else None
 
 
 def _tod(dtm): return dtm.hour * 3600 + dtm.minute * 60 + dtm.second
@@ -66,19 +140,24 @@ def windows(d, starts=None, ends=False):
     summed over the step's logs; cmsRun: first .. last 'Begin processing the Nth record' (to the millisecond).
     ends=True (scripts/qa.py; compare_seeds.py keeps the rule above): an Athena loop ends at 'Application Manager Stopped
     successfully' when that is later than the last 'done processing event' line (a derivation prints only the first and every
-    100th event, so the last such line is not the end of its loop), and a cmsRun step with a single event is kept (loop 0)."""
+    100th event, so the last such line is not the end of its loop), and a cmsRun step with a single event is kept (loop 0).
+    An AthenaMP job (the sub-jobs of a pileup digitisation, see atlas_logs) has no such event lines in its log: its loop is
+    mp_job()'s t0 .. t1, from 'Workers started processing events' to the parent's 'Application Manager Stopped successfully'."""
     starts = starts or {}; res = {}
-    for step, logs in ATLAS_LOGS.items():
+    for step in ATLAS_LOGS:
         tot, up, prev = 0.0, 0.0, (_tod(starts[f"atlas {step}"]) if f"atlas {step}" in starts else None)
-        for lg in logs:
+        for lg in atlas_logs(d, step):
             try: txt = open(f"{d}/atlas/{lg}", errors="replace").read()
             except OSError: tot = None; break
             a = re.search(r"^(\d\d):(\d\d):(\d\d) .*start processing event", txt, re.M)
             b = re.findall(r"^(\d\d):(\d\d):(\d\d) .*done processing event", txt, re.M)
-            if not a or not b: tot = None; break
-            t0 = int(a.group(1)) * 3600 + int(a.group(2)) * 60 + int(a.group(3)); t1 = int(b[-1][0]) * 3600 + int(b[-1][1]) * 60 + int(b[-1][2])
-            s = re.findall(r"^(\d\d):(\d\d):(\d\d) .*Application Manager Stopped successfully", txt, re.M) if ends else None
-            if s and (int(s[-1][0]) * 3600 + int(s[-1][1]) * 60 + int(s[-1][2]) - t0) % 86400 > (t1 - t0) % 86400: t1 = int(s[-1][0]) * 3600 + int(s[-1][1]) * 60 + int(s[-1][2])
+            mp = None if a and b else mp_job(txt)
+            if mp: t0, t1 = mp["t0"], mp["t1"]
+            elif not a or not b: tot = None; break
+            else:
+                t0 = int(a.group(1)) * 3600 + int(a.group(2)) * 60 + int(a.group(3)); t1 = int(b[-1][0]) * 3600 + int(b[-1][1]) * 60 + int(b[-1][2])
+                s = re.findall(r"^(\d\d):(\d\d):(\d\d) .*Application Manager Stopped successfully", txt, re.M) if ends else None
+                if s and (int(s[-1][0]) * 3600 + int(s[-1][1]) * 60 + int(s[-1][2]) - t0) % 86400 > (t1 - t0) % 86400: t1 = int(s[-1][0]) * 3600 + int(s[-1][1]) * 60 + int(s[-1][2])
             tot += (t1 - t0) % 86400
             if prev is not None: up += (t0 - prev) % 86400
             prev = t1

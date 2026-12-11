@@ -8,7 +8,8 @@
 #                     (card, seed, cross-section, checksums), the chain scripts and CMS configs (every command as run) and the
 #                     atlas.log / cms.log step summaries.                                (~0.27 MB/event with hepmc=1)
 # Step logs, commands and job reports (atlas/log.*, cms/log.*, */cmd.*, jobReport.json, gen/gen.log) are delivered only by a
-# job that failed (non-zero exit, so it can be diagnosed) or with KEEP_LOGS=1; in every keep tier.
+# job that failed (non-zero exit, so it can be diagnosed) or with KEEP_LOGS=1; in every keep tier. With them: the memory
+# monitor files of the Athena jobs (atlas/prmon.summary.*.json, prmon.full.*), which scripts/qa.py reads for peak_pss_kb.
 # hepmc=1           : also keep the generated events as gzipped HepMC3 text (~65 kB/event).
 # KEEP_HEPMC2=1     : also keep the HepMC2 file that the CMS chain reads, gzipped (events.hepmc2.gz, ~the HepMC3 size), checked
 #                     against gen/SHA256SUMS (a failed check fails the job). Converting the HepMC3 back does not give the same
@@ -93,7 +94,7 @@ for exp in atlas cms; do
   cp -f "${OUT}/${exp}"/DAOD_*.pool.root "${OUT}/${exp}"/pflow.root "${OUT}/${exp}"/pfo_weight.root "${OUT}/${exp}"/step4_nano.root "${OUT}/${exp}"/step6_nano.root \
         "${OUT}/${exp}"/*_cfg.py "${OUT}/${exp}"/*_chain.sh "${OUT}/${exp}"/random_seeds.txt "${KEEPDIR}/${exp}/" 2>/dev/null
   cp -f "${OUT}/${exp}"/step2_pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, CMS: which pool events each event was given (cms/run_cms.sh); every keep level
-  [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${KEEPDIR}/${exp}/" 2>/dev/null
+  [ "${LOGS}" = 1 ] && cp -f "${OUT}/${exp}"/log.* "${OUT}/${exp}"/cmd.* "${OUT}/${exp}"/jobReport.json "${OUT}/${exp}"/prmon.summary.*.json "${OUT}/${exp}"/prmon.full.* "${KEEPDIR}/${exp}/" 2>/dev/null
   cp -f "${OUT}/${exp}"/pileup_record.root "${KEEPDIR}/${exp}/" 2>/dev/null   # MULTIDET_PILEUP=1, ATLAS: the pool events of every signal event (atlas/pileup_record.py); every keep level
   if [ "${KEEP}" = aod ]; then
     a=AOD.pool.root; [ "${exp}" = cms ] && a=step3_reco.root   # CMS: the AODSIM (CMS_WRITE_AODSIM=1 above), not the MiniAOD

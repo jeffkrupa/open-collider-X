@@ -12,7 +12,8 @@ The step logs are read with the parsers of scripts/steplogs.py (also used by com
 
 Where the numbers come from: the per-step `/usr/bin/time -v` block of <exp>/log.<step> (wall, user+sys, peak RSS of the largest
 process of the step, exit status), the Athena / cmsRun event timestamps in the step logs (event loop, start-up), and for the
-generator <gen>/gen.time (same, written by gen/run_gen.sh). Steps are discovered from the logs ("=== <step>:" lines of atlas.log
+generator <gen>/gen.time (same, written by gen/run_gen.sh); for the memory of an ATLAS step also the monitor files its transform
+writes next to the logs (prmon.summary.<job>.json: PSS summed over all processes of an Athena job). Steps are discovered from the logs ("=== <step>:" lines of atlas.log
 and cms.log, files <exp>/log.<step>), so a step added to the chain appears without a code change; its event loop is only
 known for the steps in steplogs.ATLAS_LOGS / CMS_STEPS.
 
@@ -26,15 +27,35 @@ timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.
   <S>.startup_s                         step start to first event (null for gen); +-1 s (the step start is a `date` line). atlas.3_reco
                                         runs two Athena jobs (HITtoRDO, RAWtoALL): the start-up of both, incl. the end of the first
   <S>.cpu_s, <S>.cpu_efficiency         user+sys CPU time of the step and its descendants; cpu_s / (wall_s * threads)
-  <S>.threads                           threads the step ran with, read from its log (Athena: "threads = N" / PerfMonMTSvc line; cmsRun:
+  <S>.threads                           threads the step ran with, read from its log (Athena: "threads = N" / PerfMonMTSvc line, or
+                                        "nprocs = N", the worker processes of an AthenaMP job, whichever is larger; cmsRun:
                                         "setting # threads N"; gen: 1). atlas.1_gen and atlas.4_deriv are serial (1) whatever the job
                                         has: the cores given to the job are cpus_used, the ATLAS setting atlas_threads_env
-  <S>.peak_rss_kb                       max RSS of the largest process of the step (time -v). In the concurrent mode an ATLAS and a
-                                        CMS step run at the same time: the job needs the sum of the two
+  <S>.peak_rss_kb                       max RSS of the largest SINGLE process of the step (time -v). For a cmsRun step that is the step's
+                                        memory. Not for an ATLAS step that runs several processes: a pileup digitisation has 4 workers
+  atlas.<step>.peak_pss_kb, .peak_pss_job   largest proportional set size SUMMED over the process tree of one Athena job of the step, and
+                                        that job's name: the release's own monitor (prmon.summary.<job>.json next to the logs; sampled
+                                        every 30 s). null when those files are not there (a delivery made without the step logs).
+                                        The memory an ATLAS step needs. memory_note repeats this in the file
+  job_peak_mem_bound_kb, job_peak_mem_bound_steps   the job as a whole is not measured. Upper limit from the step peaks: the largest
+                                        single step, or ATLAS step + CMS step for the pairs whose time windows overlap (concurrent
+                                        mode), and the step or pair that gives it. The two peaks of a pair need not coincide
   <S>.exit_status                       exit status of the step (time -v); 128 + N if it was killed by signal N
   <S>.out.<file>.bytes, <S>.out.<file>.bytes_per_event   output files of the step that exist, size and size / events. A file has a
                                         fixed part (metadata, branch headers), so a run of a few events overstates the size per event
   events processed = events requested (the generator replaces events it drops, so the chain processes N, see the checks)
+  With pileup (MULTIDET_PILEUP=1; pileup_atlas / pileup_cms say whether each chain ran with it, read from its chain script):
+  atlas.3_reco.loop_s, .startup_s       the digitisation is then 4 consecutive AthenaMP jobs (log.HITtoRDOExecutorStep<k>, one per
+                                        beam-spot interval): the loop of each is "Workers started processing events" to the parent's
+                                        "Application Manager Stopped"; start-up is everything else before the last loop of the step
+  atlas.3_reco.mp_jobs, .mp_workers, .mp_chunk_size, .mp_events   those jobs, their worker processes, events handed to a worker at a time,
+                                        events the workers processed
+  atlas.3_reco.mp_loop_s, .mp_worker_loop_s, .mp_idle_fraction    sum of the jobs' loops; sum of the workers' own event-loop times (as the
+                                        parent reports them); 1 - worker time / (workers x loop): the share of worker time spent waiting
+                                        for the slowest worker of the job (chunks of unequal cost)
+  atlas.pileup_record.wall_s, .out.pileup_record.root.bytes   atlas/pileup_record.py runs between Reco_tf.py and Derivation_tf.py, not as
+                                        a step: wall time from atlas.log; no CPU or memory. cms/step2_pileup_record.root is an output of
+                                        cms.2_digiraw and listed there
   process, seed, events_requested, events_generated, events_atlas, events_cms (events found in DAOD_PHYSLITE / NanoAOD),
   job_wall_s (+ job_wall_source), concurrency (concurrent | sequential | JOB_STEPS list, or "inferred ..." from the logs),
   run_all_rc, cpus_used, atlas_threads_env,
@@ -46,19 +67,35 @@ timing.json keys (flat; <S> = "gen", "atlas.<step>" or "cms.<step>", e.g. atlas.
   repo.commit, repo.provenance_date, repo.uncommitted
 Timing completeness (check "timing_complete"): per step wall, wall per event, cpu, efficiency, threads, peak RSS
 must be present and positive; loop and start-up present and >= 0 for every step but gen (a 5-event Athena loop can be 0 s at
-the 1 s resolution of its log). --allow-missing-timing relaxes this one check only (deliveries made before the instrumentation).
+the 1 s resolution of its log). A step made of AthenaMP jobs (pileup digitisation) must have mp_events = events requested: its
+loop is a sum over the sub-jobs' logs, and a missing log would shorten it unnoticed.
+--allow-missing-timing relaxes this one check only (deliveries made before the instrumentation).
 --steps "gen atlas" (condor/job.sh JOB_STEPS): a partial chain; only the experiments named are checked. A run whose events were
 replayed (run_all.sh GEN_INPUT_DIR, "generator not run" in gen.log) has no generator step: its gen.* timing is null, not a failure.
+Pileup (only for an experiment whose chain ran with MULTIDET_PILEUP=1; a job without pileup has none of these):
+  checks pileup_record_atlas, pileup_record_cms (the record is there and holds exactly the events of the final file),
+  pileup_mu_atlas (sampled mu = the job number's slice of the MC23e profile, exactly), pileup_mu_cms (sampled true mu is a sample of
+  the scenario table pileup/cms_pileup_scenario.json: cms_mu_test), pileup_mu_plots; plots qa/pileup_mu_atlas.png, qa/pileup_mu_cms.png
+  (sampled mu against the target) and qa/pileup_vertices_vs_mu.png.
 """
 import sys, os, re, json, glob, argparse, platform, socket, subprocess, datetime
 import numpy as np, uproot, awkward as ak
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python3 -P does not
-from steplogs import timev, marks, windows, steps as log_steps
+from steplogs import timev, marks, windows, steps as log_steps, atlas_logs, mp_jobs, prmon, line_time
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXPECTED = {"atlas": ["1_gen", "2_sim", "3_reco", "4_deriv"], "cms": ["1_gensim", "2_digiraw", "3_reco", "4_nano"]}
 ATLAS_FILE, ATLAS_TREE = "atlas/DAOD_PHYSLITE.out.pool.root", "CollectionTree"
 CMS_FILE, CMS_TREE = "cms/step4_nano.root", "Events"
+# pileup (MULTIDET_PILEUP=1): the record each chain writes, and the option of its chain script that names the pool
+PILEUP = {"atlas": ("atlas/pileup_record.root", "atlas/atlas_chain.sh", "--inputLowPtMinbiasHitsFile"), "cms": ("cms/step2_pileup_record.root", "cms/cms_chain.sh", "--pileup_input")}
+CMS_SCENARIO = os.path.join(REPO, "pileup", "cms_pileup_scenario.json")   # the table the CMS mixer draws the true mu from
+MEMORY_NOTE = ("<S>.peak_rss_kb: largest single process of the step (/usr/bin/time -v). atlas.<step>.peak_pss_kb: largest proportional set size summed over all "
+               "processes of one Athena job of the step (prmon, sampled every 30 s; null without prmon files), from the job atlas.<step>.peak_pss_job. A pileup "
+               "digitisation runs worker processes, so its memory is peak_pss_kb, not peak_rss_kb; a cmsRun step is one process, so peak_rss_kb is its memory. "
+               "The job as a whole is not measured. job_peak_mem_bound_kb is an upper limit made of the step peaks: the largest single step, or ATLAS step + CMS "
+               "step for the pairs whose time windows overlap (step start in atlas.log / cms.log, plus wall_s), with peak_pss_kb for ATLAS where it exists; "
+               "job_peak_mem_bound_steps names the step or pair. The two peaks of a pair need not coincide, so the job's true peak can be lower")
 
 # ---- branch names, read off the stored reference files (DAOD_PHYSLITE with MultiDetPHYSLITE content; NanoAOD with PF candidates, tracks, clusters)
 A = dict(event="EventInfoAuxDyn.eventNumber", mu="EventInfoAuxDyn.actualInteractionsPerCrossing",
@@ -215,12 +252,11 @@ def threads_of(run, exp, step):
         if m: return int(m.group(1))
         try: return int(re.findall(r"process\.options\.numberOfThreads = (\d+)", open(f"{run}/cms/step{step}_cfg.py").read())[-1])
         except Exception: return None
-    from steplogs import ATLAS_LOGS
     n = []
-    for lg in ATLAS_LOGS.get(step, []):
+    for lg in atlas_logs(run, step):
         try: txt = open(f"{run}/atlas/{lg}", errors="replace").read()
         except OSError: continue
-        for pat in (r"configured for \[(\d+)\] threads", r"^\d\d:\d\d:\d\d\s+threads = (\d+)"):
+        for pat in (r"configured for \[(\d+)\] threads", r"^\d\d:\d\d:\d\d\s+threads = (\d+)", r"^\d\d:\d\d:\d\d\s+nprocs = (\d+)"):   # nprocs: worker processes of an AthenaMP job (pileup digitisation), 0 otherwise
             n += [int(x) for x in re.findall(pat, txt, re.M)]
     n = [x for x in n if x > 0]
     return max(n) if n else None
@@ -265,13 +301,42 @@ def build_timing(run, nev, gen_events):
                   f"{key}.startup_s": w.get("startup_s"), f"{key}.cpu_s": cpu, f"{key}.threads": th,
                   f"{key}.cpu_efficiency": cpu / (wall * th) if cpu is not None and wall and th else None,
                   f"{key}.peak_rss_kb": tv["rss_kb"], f"{key}.exit_status": tv["exit_status"]})
+        if exp == "atlas":
+            pm = prmon(run, step); t[f"{key}.peak_pss_kb"], t[f"{key}.peak_pss_job"] = pm["pss_kb"], pm["job"]
+            mp = [j for _, j in mp_jobs(run, step)]
+            if mp:   # AthenaMP jobs: the sub-jobs of a pileup digitisation. Idle = worker time between a worker's end and the end of its job
+                wl = sum(x for j in mp for _, x in j["workers"]); cap = sum(len(j["workers"]) * ((j["t1"] - j["t0"]) % 86400) for j in mp); ch = sorted({j["chunk"] for j in mp if j["chunk"] is not None})
+                t.update({f"{key}.mp_jobs": len(mp), f"{key}.mp_workers": max(len(j["workers"]) for j in mp), f"{key}.mp_chunk_size": ch[0] if len(ch) == 1 else ch or None,
+                          f"{key}.mp_events": sum(n for j in mp for n, _ in j["workers"]), f"{key}.mp_loop_s": float(sum((j["t1"] - j["t0"]) % 86400 for j in mp)),
+                          f"{key}.mp_worker_loop_s": float(wl), f"{key}.mp_idle_fraction": max(0.0, 1 - wl / cap) if cap else None})
         files = ["gen/events.hepmc3", "gen/events.hepmc2"] if exp == "gen" else step_outputs(run, exp, step)
         for f in files:
             for cand in (f, f + ".gz"):
                 if os.path.isfile(f"{run}/{cand}"):
                     b = os.path.getsize(f"{run}/{cand}"); n = os.path.basename(cand)
                     t[f"{key}.out.{n}.bytes"], t[f"{key}.out.{n}.bytes_per_event"] = b, pe(b); break
+    # the ATLAS pileup record is written between Reco_tf.py and Derivation_tf.py, not as a step (no time -v): its wall time from atlas.log
+    rec0 = line_time(f"{run}/atlas.log", r"pileup record \(atlas/pileup_record\.py\)"); sa, da = marks(f"{run}/atlas.log")
+    if rec0 is not None:
+        end = min([v for v in list(sa.values()) + [da] if v is not None and v >= rec0], default=None); w = (end - rec0).total_seconds() if end else None
+        t["atlas.pileup_record.wall_s"], t["atlas.pileup_record.wall_s_per_event"] = w, (None if w is None or not nev else w / nev)
+    if os.path.isfile(f"{run}/{PILEUP['atlas'][0]}"):
+        b = os.path.getsize(f"{run}/{PILEUP['atlas'][0]}"); t["atlas.pileup_record.out.pileup_record.root.bytes"], t["atlas.pileup_record.out.pileup_record.root.bytes_per_event"] = b, (b / nev if nev else None)
     return t, found
+
+
+def job_memory_bound(run, t):
+    """(kB, 'atlas.3_reco + cms.3_reco') upper limit of the job's memory from the step peaks, see MEMORY_NOTE; (None, reason) if a
+    step that ran worker processes has no prmon number (its time -v number is one process only)"""
+    win = {}
+    for exp in ("atlas", "cms"):
+        for s, t0 in marks(f"{run}/{exp}.log")[0].items():
+            k = f"{exp}.{s}"; w = t.get(f"{k}.wall_s"); m = t.get(f"{k}.peak_pss_kb") or t.get(f"{k}.peak_rss_kb")
+            if t.get(f"{k}.mp_jobs") and not t.get(f"{k}.peak_pss_kb"): return None, f"{k} ran worker processes and has no prmon file"
+            if w is not None and m: win[k] = (t0, t0 + datetime.timedelta(seconds=w), m)
+    cand = [(m, k) for k, (_, _, m) in win.items()] + [(t["gen.peak_rss_kb"], "gen")] * bool(t.get("gen.peak_rss_kb"))
+    cand += [(m + m2, f"{k} + {k2}") for k, (a0, a1, m) in win.items() if k.startswith("atlas.") for k2, (b0, b1, m2) in win.items() if k2.startswith("cms.") and a0 < b1 and b0 < a1]
+    return max(cand) if cand else (None, "no step with a time window and a memory number")
 
 
 def concurrency(run, arg):
@@ -306,7 +371,8 @@ def plots(out, qa_, qc, timing, mach):
             ax.stairs(h / nev, e, color=col, label=f"{name} (mean {v.mean():.3g})", lw=1.5)
         ax.set_xlabel(lab); ax.set_ylabel("entries per event"); ax.legend(fontsize=8)
         if logy: ax.set_yscale("log")
-    fig.suptitle("ATLAS DAOD_PHYSLITE vs CMS NanoAOD, same generated events. Not identical definitions: tracks ATLAS InDetTrackParticles vs CMS Track; clusters CaloCalTopoClusters "
+    pu = [n for n, e in (("ATLAS", "atlas"), ("CMS", "cms")) if timing.get(f"pileup_{e}")]; pu = f"with pileup ({' and '.join(pu)})" if pu else ""   # said in both titles: nothing else on the plots tells
+    fig.suptitle(("W" + pu[1:] + ". " if pu else "") + "ATLAS DAOD_PHYSLITE vs CMS NanoAOD, same generated events. Not identical definitions: tracks ATLAS InDetTrackParticles vs CMS Track; clusters CaloCalTopoClusters "
                  "vs PFCluster ECAL+HCAL+HF;\nPFO: ATLAS Global charged+neutral vs CMS PFCands; MET: ATLAS |sum pT of all PFOs| (PHYSLITE has no final MET) vs CMS PFMET; jets ATLAS AnalysisJets (AntiKt4EMPFlow) vs CMS Jet.", fontsize=8)
     fig.tight_layout(rect=(0, 0, 1, 0.94)); fig.savefig(f"{out}/qa/physics.png", dpi=110); plt.close(fig)
     # timing: wall time per event for each step, loop per event as a dot
@@ -317,7 +383,7 @@ def plots(out, qa_, qc, timing, mach):
         lk = [(yy, timing[f"{k}.loop_s_per_event"]) for yy, k in zip(y, keys) if timing.get(f"{k}.loop_s_per_event")]
         if lk: ax.plot([v for _, v in lk], [yy for yy, _ in lk], "k|", ms=14, label="event loop per event")
         ax.set_yticks(y); ax.set_yticklabels(keys); ax.set_xscale("log"); ax.set_xlabel("seconds per event"); ax.legend()
-        ax.set_title(f"{timing.get('process')} seed {timing.get('seed')}, {timing.get('events_requested')} events, {timing.get('concurrency')}\n"
+        ax.set_title(f"{timing.get('process')} seed {timing.get('seed')}, {timing.get('events_requested')} events, {timing.get('concurrency')}{', ' + pu if pu else ''}\n"
                      f"{mach.get('machine.cpu_model')}, {mach.get('machine.cpus_logical')} logical CPUs, {mach.get('machine.hostname')}", fontsize=8)
         fig.tight_layout(); fig.savefig(f"{out}/qa/timing.png", dpi=110); plt.close(fig)
 
@@ -355,14 +421,112 @@ def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
         ax.plot(x, y, "o-", color=c, label=n)
     ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("reconstructed primary vertices"); ax.legend(); fig.tight_layout()
     f = f"{out}/qa/pileup_vertices_vs_mu.png"; fig.savefig(f, dpi=110); plt.close(fig)
-    tab = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pileup", "cms_pileup_scenario.json")   # the table the CMS mixer draws mu from
-    if mu_c is not None and len(mu_c) > 1 and np.max(mu_c) > 1.5 and os.path.exists(tab):
-        s = json.load(open(tab)); m = np.asarray(mu_c, float); b = np.arange(0, 101, 5); fig, ax = plt.subplots(figsize=(6, 4.5))
-        ax.hist(m, bins=b, histtype="step", color="#d62728", label=f"CMS Pileup_nTrueInt, {len(m)} events: mean {m.mean():.1f} +- {m.std(ddof=1) / np.sqrt(len(m)):.1f}")
-        ax.step(b[:-1], len(m) * np.add.reduceat(np.asarray(s["probValue"]), b[:-1]), where="post", color="k", lw=0.8, label=f"expected, {s['scenario']}: mean {s['expected_mean_nTrueInt']:.1f}")
-        ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("events / 5"); ax.set_ylim(0, 1.3 * ax.get_ylim()[1]); ax.legend(fontsize=7); fig.tight_layout()
-        fig.savefig(f"{out}/qa/pileup_mu_cms.png", dpi=110); plt.close(fig)
     return f
+
+
+def plot_pileup_mu_cms(out, mu_c, res=None):
+    """CMS pileup (cms/run_cms.sh with MULTIDET_PILEUP=1): the true mu the mixer drew for each event (NanoAOD Pileup_nTrueInt)
+    against the scenario table (pileup/cms_pileup_scenario.json) scaled to the job's number of events. `res`: cms_mu_test()'s
+    result, for the title. Skipped without pileup (max mu <= 1.5) or without the table. Returns the file or None."""
+    if mu_c is None or len(mu_c) < 1 or np.max(mu_c) <= 1.5 or not os.path.exists(CMS_SCENARIO): return None
+    import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
+    s = json.load(open(CMS_SCENARIO)); m = np.asarray(mu_c, float); b = np.arange(0, 101, 5); fig, ax = plt.subplots(figsize=(7, 4.5))
+    p = np.asarray(s["probValue"], float); e = len(m) * np.add.reduceat(p, b[:-1]) / p.sum(); h = np.histogram(m, bins=b)[0]; c = 0.5 * (b[1:] + b[:-1])
+    ax.stairs(e, b, color="0.6", fill=True, alpha=0.5, label=f"target: {s['scenario']} x {len(m)} events (mean {s['expected_mean_nTrueInt']:.1f}, sd {s['expected_sd_nTrueInt']:.1f})")
+    ax.errorbar(c[h > 0], h[h > 0], yerr=np.sqrt(h[h > 0]), fmt="k.", label=f"sampled, {len(m)} events: mean {m.mean():.1f} +- {(m.std(ddof=1) / np.sqrt(len(m)) if len(m) > 1 else 0):.1f}, sd {(m.std(ddof=1) if len(m) > 1 else 0):.1f}")
+    ax.set_xlabel("true mu (Pileup_nTrueInt, mean interactions per crossing)"); ax.set_ylabel("events / 5"); ax.set_ylim(0, 1.35 * max(ax.get_ylim()[1], 1)); ax.legend(fontsize=7, loc="upper left")
+    if res: ax.set_title(f"CMS pileup: mean - target = {res['z']:+.1f} sd of the mean; Kolmogorov-Smirnov p = {res['ks_p']:.2g}; {res['outside']} values off the table", fontsize=8)
+    fig.tight_layout(); o = f"{out}/qa/pileup_mu_cms.png"; fig.savefig(o, dpi=110); plt.close(fig); return o
+
+
+# ---------------------------------------------------------------- pileup checks (MULTIDET_PILEUP=1)
+def pileup_on(run, exp):
+    """True if this experiment's chain ran with the pileup switch on: its chain script then names the pool (without a chain script
+    in the run directory: True if the pileup record is there)"""
+    rec, script, opt = PILEUP[exp]
+    try: return opt in open(f"{run}/{script}").read()
+    except OSError: return os.path.isfile(f"{run}/{rec}")
+
+
+def cms_mu_test(mu, table):
+    """Is a set of CMS true-mu values (Pileup_nTrueInt) a sample of the scenario table? The mixer draws a bin [i, i+1) with the
+    table's probability, then a uniform value inside it. Returns n, mean, sd, expected_mean, expected_sd, z = (mean - expected
+    mean) / (expected sd / sqrt(n)), ks_d and ks_p (Kolmogorov-Smirnov distance to the table's distribution and its asymptotic
+    probability), outside (values in a bin of probability 0, or off the table) and ok = outside == 0 and |z| < 5 and ks_p > 1e-6.
+    The thresholds are far out on purpose: every job runs this, a correct one must fail with probability below 1e-5, and a job
+    is small (200 events fix the mean to 0.7). It catches another scenario, a constant or zero mu and values the table cannot
+    give; it does not show that the profile of a whole production is right (add the jobs up for that)."""
+    p = np.asarray(table["probValue"], float); p = p / p.sum(); lo = np.arange(len(p)); m0 = float(np.sum(p * (lo + 0.5))); s0 = float(np.sqrt(np.sum(p * ((lo + 0.5) ** 2 + 1 / 12)) - m0 ** 2))
+    x = np.sort(np.asarray(mu, float)); n = len(x)
+    if n == 0: return dict(n=0, mean=None, sd=None, expected_mean=m0, expected_sd=s0, z=None, ks_d=None, ks_p=None, outside=0, ok=False)
+    i = np.clip(np.floor(x).astype(int), 0, len(p) - 1); off = (x < 0) | (x >= len(p)); c = np.concatenate([[0.0], np.cumsum(p)])
+    F = np.where(x < 0, 0.0, np.where(x >= len(p), 1.0, c[i] + p[i] * (x - i)))
+    d = float(max(np.max(np.arange(1, n + 1) / n - F), np.max(F - np.arange(n) / n))); lam = (np.sqrt(n) + 0.12 + 0.11 / np.sqrt(n)) * d
+    ks_p = 1.0 if lam < 0.4 else float(min(1.0, max(0.0, 2 * sum((-1) ** (k - 1) * np.exp(-2 * k * k * lam * lam) for k in range(1, 101)))))
+    z = float((x.mean() - m0) / (s0 / np.sqrt(n))); outside = int(np.sum(off | (p[i] == 0)))
+    return dict(n=n, mean=float(x.mean()), sd=float(x.std(ddof=1)) if n > 1 else None, expected_mean=m0, expected_sd=s0, z=z, ks_d=d, ks_p=ks_p, outside=outside,
+                ok=bool(outside == 0 and abs(z) < 5 and ks_p > 1e-6))
+
+
+def pileup_checks(run, exps, tr, check):
+    """The checks of a job with pileup; none is made for an experiment whose chain ran without it. Returns cms_mu_test()'s result or None.
+    pileup_record_atlas, pileup_record_cms: the record is there, readable, and holds exactly the events of the final file
+    pileup_mu_atlas: the sampled mu values are the slice of the MC23e profile that the release gives this job number (the record holds both)
+    pileup_mu_cms: the sampled true mu is compatible with the scenario table (cms_mu_test)"""
+    res = None
+    if "atlas" in exps and pileup_on(run, "atlas"):
+        rel = PILEUP["atlas"][0]; d = tr.get("atlas"); ok = mok = False; mval = "the record was not read"
+        try:
+            f = uproot.open(f"{run}/{rel}"); p = f["pileup"].arrays(["event", "mu", "mu_actual"], library="np"); j = f["job"].arrays()
+            flags = {k: int(j[f"check_{k}"][0]) for k in ("events", "mu", "pool")}; ev = p["event"].astype(np.int64)
+            dev = ak.to_numpy(get(d, A["event"])).astype(np.int64) if d is not None and has(d, A["event"]) else None
+            same = dev is not None and len(ev) == len(dev) and len(np.unique(ev)) == len(ev) and bool((np.sort(ev) == np.sort(dev)).all())
+            val = {"events": len(ev), "same_event_numbers_as_DAOD_PHYSLITE": same, "record_checks": flags, "seed": int(j["seed"][0]), "job_number": int(j["job_number"][0]),
+                   "pool_events": int(j["pool_events"][0]), "events_digitised_in_another_beamspot_interval_than_simulated": int(j["n_other_beamspot"][0])}
+            ok = same and all(v == 1 for v in flags.values())
+            mu = np.asarray(p["mu"], float); exp = np.sort(np.asarray(ak.to_numpy(j["expected_mu"][0]), float))
+            dsl = float(np.max(np.abs(np.sort(mu) - exp))) if len(mu) == len(exp) and len(mu) else None; dda = None
+            if same and has(d, A["mu"]): dda = float(np.max(np.abs(np.asarray(p["mu_actual"], float)[np.argsort(ev)] - np.asarray(ak.to_numpy(get(d, A["mu"])), float)[np.argsort(dev)]))) if len(ev) else 0.0
+            mval = {"events": len(mu), "mean": float(mu.mean()) if len(mu) else None, "min": float(mu.min()) if len(mu) else None, "max": float(mu.max()) if len(mu) else None,
+                    "slice_events": len(exp), "slice_mean": float(exp.mean()) if len(exp) else None, "max_abs_diff_sorted_mu_vs_slice": dsl, "max_abs_diff_record_vs_DAOD_PHYSLITE": dda}
+            mok = dsl is not None and dsl < 1e-3 and dda is not None and dda < 1e-3
+        except Exception as e: val = f"{rel}: " + (f"cannot read: {str(e).strip().splitlines()[0][:160]}" if os.path.isfile(f"{run}/{rel}") else "file missing")
+        check("pileup_record_atlas", ok, val, f"{rel} holds exactly the events of DAOD_PHYSLITE, and its own checks (events, mu slice, pool sequence: atlas/pileup_record.py) are 1 = passed")
+        check("pileup_mu_atlas", mok, mval, "the sampled mu values, sorted, equal the slice of the campaign profile that the release assigns to this job number (both in the record), and DAOD_PHYSLITE "
+              "actualInteractionsPerCrossing equals the record event by event; differences below 1e-3")
+    if "cms" in exps and pileup_on(run, "cms"):
+        rel = PILEUP["cms"][0]; n = tr.get("cms"); ok = False
+        nev = ak.to_numpy(get(n, C["event"])).astype(np.int64) if n is not None and has(n, C["event"]) else None
+        if not os.path.isfile(f"{run}/{rel}"): val = f"{rel}: file missing"
+        else:
+            import tempfile
+            with tempfile.TemporaryDirectory() as td:   # the record is an EDM file: read with ROOT by pileup/pileup_record.py (uproot cannot read its event numbers)
+                try: r = subprocess.run([sys.executable, "-P", f"{REPO}/pileup/pileup_record.py", f"{run}/{rel}", "--json", f"{td}/r.json"], capture_output=True, text=True, timeout=3600); rc, msg = r.returncode, (r.stderr or r.stdout)
+                except Exception as e: rc, msg = None, str(e)
+                rec = read_json(f"{td}/r.json")
+            if rec is None: val = f"{rel}: not read by pileup/pileup_record.py (exit status {rc}): {(msg.strip().splitlines() or [''])[-1][:160]}"
+            else:
+                E = rec["events"]; ev = np.array([e["event"] for e in E], np.int64); bx = sorted({int(b) for e in E for b in e["crossings"]})
+                same = nev is not None and len(ev) == len(nev) and len(np.unique(ev)) == len(ev) and bool((np.sort(ev) == np.sort(nev)).all()); dmu = dnpu = None
+                if same and len(ev) and has(n, C["mu"]) and has(n, "Pileup_nPU"):
+                    o1, o2 = np.argsort(ev), np.argsort(nev)
+                    dmu = float(np.max(np.abs(np.array([e["nTrueInt"] for e in E], float)[o1] - np.asarray(ak.to_numpy(get(n, C["mu"])), float)[o2])))
+                    dnpu = int(np.max(np.abs(np.array([e["crossings"].get("0", {"n": 0})["n"] for e in E], np.int64)[o1] - ak.to_numpy(get(n, "Pileup_nPU")).astype(np.int64)[o2])))
+                val = {"events": len(ev), "same_event_numbers_as_NanoAOD": same, "record_consistent": rc == 0, "crossings": [bx[0], bx[-1]] if bx else None,
+                       "pool_events_per_event": sum(c["n"] for e in E for c in e["crossings"].values()) / max(len(E), 1), "max_abs_diff_nTrueInt_record_vs_NanoAOD": dmu, "max_abs_diff_collisions_in_crossing_0_vs_Pileup_nPU": dnpu}
+                ok = same and rc == 0 and dmu is not None and dmu < 0.05 and dnpu == 0
+        check("pileup_record_cms", ok, val, f"{rel} holds exactly the events of the NanoAOD, is consistent (pileup/pileup_record.py exit status 0), and agrees with the NanoAOD event by event "
+              "(true mu within 0.05: the NanoAOD stores it with fewer bits; collisions in crossing 0 = Pileup_nPU)")
+        table = read_json(CMS_SCENARIO); mu = np.asarray(ak.to_numpy(get(n, C["mu"])), float) if n is not None and has(n, C["mu"]) else None
+        try: scen = re.search(r"--pileup (\S+) --pileup_input", open(f"{run}/{PILEUP['cms'][1]}").read()).group(1)
+        except Exception: scen = None
+        if mu is None: val, ok = "no Pileup_nTrueInt in the NanoAOD", False
+        elif table is None or (scen is not None and scen != table.get("scenario")):
+            val, ok = f"no table for scenario {scen} in pileup/cms_pileup_scenario.json (it holds {(table or {}).get('scenario')}): not checked", False
+        else: res = cms_mu_test(mu, table); val = dict(res, scenario=table.get("scenario")); ok = res["ok"]
+        check("pileup_mu_cms", ok, val, "NanoAOD Pileup_nTrueInt is a sample of the scenario table (pileup/cms_pileup_scenario.json): no value the table cannot give, mean within 5 sd of the "
+              "mean (expected sd / sqrt(events)), Kolmogorov-Smirnov probability above 1e-6. A correct job fails with probability below 1e-5")
+    return res
 
 
 # ---------------------------------------------------------------- main
@@ -384,7 +548,8 @@ def main():
          "events_requested_source": "--requested" if a.requested is not None else "gen/events.json (nevents written by the generator)",
          "events_generated": (ej or {}).get("nevents"), "run_all_rc": a.rc, "cpus_used": a.cpus_used}
     tim, found = build_timing(run, nreq, (ej or {}).get("nevents"))
-    t.update(tim); t.update(machine()); t.update(repo_info(run)); t.update(releases(run, ej))
+    t.update(tim); t["job_peak_mem_bound_kb"], t["job_peak_mem_bound_steps"] = job_memory_bound(run, t); t["memory_note"] = MEMORY_NOTE
+    t.update(machine()); t.update(repo_info(run)); t.update(releases(run, ej))
     t["concurrency"] = concurrency(run, a.concurrency)
     try: t["atlas_threads_env"] = int(re.search(r"ATHENA_CORE_NUMBER=(\d+)", open(f"{run}/atlas/atlas_chain.sh").read()).group(1))
     except Exception: t["atlas_threads_env"] = None
@@ -471,10 +636,17 @@ def main():
             for f in ("loop_s", "loop_s_per_event", "startup_s"):
                 v = t.get(f"{key}.{f}")
                 if v is None or v < 0: bad_t.append(f"{key}.{f}={v}")
+        # AthenaMP sub-jobs (pileup digitisation): the loop is the sum over their logs, so the logs found must hold all the events
+        if t.get(f"{key}.mp_jobs") and t.get(f"{key}.mp_events") != nreq: bad_t.append(f"{key}.mp_events={t.get(f'{key}.mp_events')} (events requested {nreq})")
     for f in ("job_wall_s",):
         if t.get(f) is None: bad_t.append(f"{f}={t.get(f)}")   # 0 is a value: a generator-only job on replayed events takes under a second
     check("timing_complete", a.allow_missing_timing or not bad_t, {"missing_or_not_positive": bad_t[:40], "n": len(bad_t), "relaxed": a.allow_missing_timing},
           "every timing field present and positive (loop and start-up >= 0)" + ("; RELAXED by --allow-missing-timing" if a.allow_missing_timing else ""))
+
+    # --- pileup (only for a chain that ran with MULTIDET_PILEUP=1): the records and the sampled mu
+    t["pileup_atlas"], t["pileup_cms"] = (pileup_on(run, e) if e in exps else None for e in ("atlas", "cms"))
+    try: mu_test = pileup_checks(run, exps, tr, check)
+    except Exception as e: mu_test = None; check("pileup_read", False, str(e).strip().splitlines()[0][:200], "the pileup records and the mu branches can be read")
 
     # --- plots (also when checks failed: for diagnosis)
     try:
@@ -482,7 +654,10 @@ def main():
         mu_a = np.asarray(ak.to_numpy(get(tr["atlas"], A["mu"]))) if "atlas" in tr and has(tr["atlas"], A["mu"]) else None
         mu_c = np.asarray(ak.to_numpy(get(tr["cms"], C["mu"]))) if "cms" in tr and has(tr["cms"], C["mu"]) else None
         plot_pileup(out, mu_a, qa_ and ak.to_numpy(qa_["npv"]), mu_c, qc and ak.to_numpy(qc["npv"]))
-        plot_pileup_mu_atlas(run, out)
+        made = {"cms": plot_pileup_mu_cms(out, mu_c, mu_test), "atlas": plot_pileup_mu_atlas(run, out)}
+        if t["pileup_atlas"] or t["pileup_cms"]:
+            miss = [f"qa/pileup_mu_{e}.png" for e in ("atlas", "cms") if t[f"pileup_{e}"] and not made[e]]
+            check("pileup_mu_plots", not miss, {"not_written": miss} if miss else [os.path.relpath(made[e], out) for e in ("atlas", "cms") if made[e]], "sampled mu against the target plotted for every experiment that ran with pileup")
     except Exception as e: check("plots", False, str(e)[:200], "qa/physics.png and qa/timing.png written")
 
     json.dump(t, open(f"{out}/timing.json", "w"), indent=1, default=str)
