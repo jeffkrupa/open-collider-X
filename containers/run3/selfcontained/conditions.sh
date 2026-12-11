@@ -14,7 +14,9 @@
 #                                       paths they have below /cvmfs/atlas-condb.cern.ch (the image puts them there)
 #   atlas/poolfiles.txt                 list of those files: path, bytes, GUID, folders (or "direct")
 #   atlas/dblookup.xml, atlas/setup.sh  path-dependent: lookup file with ONLY the SQLite replica of each schema, and the
-#                                       file to source after asetup (unset FRONTIER_SERVER, CORAL_DBLOOKUP_PATH)
+#                                       file to source after asetup (it sets CORAL_DBLOOKUP_PATH to that lookup file's
+#                                       directory and FRONTIER_SERVER to a closed local port, 127.0.0.1:9, which is
+#                                       never contacted; set, not unset: see the comment in the file's text below)
 #   cms/gt.db                           global tag + the L1 uGMT tag (conddb copy)
 #   inventory/, SUMMARY.txt, SHA256SUMS what was verified, the table, checksums of every file of the set
 #   .build/                             work area and logs (not part of the set)
