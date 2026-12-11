@@ -315,7 +315,7 @@ def build_timing(run, nev, gen_events):
         if exp == "cms" and wall is not None and w.get("startup_s") is not None: loop = max(0.0, wall - w["startup_s"])
         pe = lambda x: None if x is None or not nev else x / nev
         t.update({f"{key}.wall_s": wall, f"{key}.wall_s_per_event": pe(wall), f"{key}.loop_s": loop, f"{key}.loop_s_per_event": pe(loop),
-                  f"{key}.startup_s": w.get("startup_s"), f"{key}.cpu_s": cpu, f"{key}.threads": th,
+                  f"{key}.startup_s": w.get("startup_s"), f"{key}.cpu_s": cpu, f"{key}.threads": th, **({f"{key}.serial_events": w["serial_events"]} if w.get("serial_events") is not None else {}),
                   f"{key}.cpu_efficiency": cpu / (wall * th) if cpu is not None and wall and th else None,
                   f"{key}.peak_rss_kb": tv["rss_kb"], f"{key}.exit_status": tv["exit_status"]})
         if exp == "atlas":
@@ -721,6 +721,8 @@ def main():
                 if v is None or v < 0: bad_t.append(f"{key}.{f}={v}")
         # AthenaMP sub-jobs (pileup digitisation): the loop is the sum over their logs, so the logs found must hold all the events
         if t.get(f"{key}.mp_jobs") and t.get(f"{key}.mp_events") != nreq: bad_t.append(f"{key}.mp_events={t.get(f'{key}.mp_events')} (events requested {nreq})")
+        # the same for a pileup digitisation run serially (1 thread): its logs must hold every event
+        if t.get(f"{key}.serial_events") is not None and t.get(f"{key}.serial_events") != nreq: bad_t.append(f"{key}.serial_events={t.get(f'{key}.serial_events')} (events requested {nreq})")
     for f in ("job_wall_s",):
         if t.get(f) is None: bad_t.append(f"{f}={t.get(f)}")   # 0 is a value: a generator-only job on replayed events takes under a second
     check("timing_complete", a.allow_missing_timing or not bad_t, {"missing_or_not_positive": bad_t[:40], "n": len(bad_t), "relaxed": a.allow_missing_timing},

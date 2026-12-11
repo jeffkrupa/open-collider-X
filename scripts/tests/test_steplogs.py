@@ -56,6 +56,18 @@ class SerialPileup(unittest.TestCase):
         ends, _ = run({"log.HITtoRDOExecutorStep0": SERIAL, "log.HITtoRDOExecutorStep1": "11:40:00 nothing\n", "log.RAWtoALL": RAW})
         self.assertNotIn("atlas 3_reco", ends)                    # a sub-job log without a loop: no window, as before
 
+    def test_serial_events(self):
+        """(review-flip F3) the events of the serial sub-job logs, summed: scripts/qa.py compares them with the events requested"""
+        ends, plain = run({f"log.HITtoRDOExecutorStep{k}": SERIAL for k in range(4)} | {"log.RAWtoALL": RAW})
+        self.assertEqual((ends["atlas 3_reco"]["serial_events"], plain["atlas 3_reco"]["serial_events"]), (8, 8))
+        ends, _ = run({f"log.HITtoRDOExecutorStep{k}": SERIAL for k in (0, 1, 3)} | {"log.RAWtoALL": RAW})   # one sub-job log missing
+        self.assertEqual(ends["atlas 3_reco"]["serial_events"], 6)
+        cut = SERIAL.split("11:31:49 PileUpEventLoopMgr   INFO nextEvent()")[0]                               # a log cut after its first event
+        ends, _ = run({f"log.HITtoRDOExecutorStep{k}": SERIAL for k in (0, 2, 3)} | {"log.HITtoRDOExecutorStep1": cut, "log.RAWtoALL": RAW})
+        self.assertEqual(ends["atlas 3_reco"]["serial_events"], 7)
+        ends, _ = run({"log.HITtoRDO": RAW, "log.RAWtoALL": RAW})  # no pileup: no serial log, no count (timing.json gets no key)
+        self.assertIsNone(ends["atlas 3_reco"]["serial_events"])
+
     def test_not_for_an_athenamp_log(self):
         self.assertEqual(S.serial_pileup(MP_BROKEN)[0].groups(), ("11", "30", "51"))   # the lines are there ...
         ends, _ = run({"log.HITtoRDOExecutorStep0": MP_BROKEN, "log.RAWtoALL": RAW})

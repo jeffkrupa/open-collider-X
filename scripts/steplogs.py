@@ -154,17 +154,22 @@ def windows(d, starts=None, ends=False):
     An AthenaMP job (the sub-jobs of a pileup digitisation, see atlas_logs) has no such event lines in its log: its loop is
     mp_job()'s t0 .. t1, from 'Workers started processing events' to the parent's 'Application Manager Stopped successfully'.
     A pileup digitisation run serially (1 thread: no workers) has none either: its loop is the first 'overlaying original
-    event' .. last 'Event processing successful' line of PileUpEventLoopMgr (serial_pileup), with the same end rule."""
+    event' .. last 'Event processing successful' line of PileUpEventLoopMgr (serial_pileup), with the same end rule. Its
+    'Event processing successful' lines, summed over the step's serial logs, are the ATLAS step's 'serial_events' (None for a
+    step without such a log): scripts/qa.py requires them to equal the events requested, as it requires of the AthenaMP jobs."""
     starts = starts or {}; res = {}
     for step in ATLAS_LOGS:
         tot, up, prev = 0.0, 0.0, (_tod(starts[f"atlas {step}"]) if f"atlas {step}" in starts else None)
+        nser = None   # events of the serial pileup logs (serial_pileup), summed over the step's logs
         for lg in atlas_logs(d, step):
             try: txt = open(f"{d}/atlas/{lg}", errors="replace").read()
             except OSError: tot = None; break
             a = re.search(r"^(\d\d):(\d\d):(\d\d) .*start processing event", txt, re.M)
             b = re.findall(r"^(\d\d):(\d\d):(\d\d) .*done processing event", txt, re.M)
             mp = None if a and b else mp_job(txt)
-            if not (a and b) and not mp and "AthMpEvtLoopMgr" not in txt: a, b = serial_pileup(txt)
+            if not (a and b) and not mp and "AthMpEvtLoopMgr" not in txt:
+                a, b = serial_pileup(txt)
+                if a and b: nser = (nser or 0) + len(b)
             if mp: t0, t1 = mp["t0"], mp["t1"]
             elif not a or not b: tot = None; break
             else:
@@ -175,7 +180,7 @@ def windows(d, starts=None, ends=False):
             if prev is not None: up += (t0 - prev) % 86400
             prev = t1
         if tot is not None:
-            res[f"atlas {step}"] = {"loop_s": tot, "startup_s": up if f"atlas {step}" in starts else None}
+            res[f"atlas {step}"] = {"loop_s": tot, "startup_s": up if f"atlas {step}" in starts else None, "serial_events": nser}
     for step in CMS_STEPS:
         try: txt = open(f"{d}/cms/log.{step}", errors="replace").read()
         except OSError: continue
