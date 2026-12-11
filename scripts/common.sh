@@ -30,6 +30,14 @@ check_seed() {
   [ "${#2}" -le "${#PILEUP_SEED_MAX}" ] && [ "$2" -le "${PILEUP_SEED_MAX}" ] && return 0
   echo "[$1] seed $2: at most ${PILEUP_SEED_MAX} with MULTIDET_PILEUP=1 (or CMS_SIM_SEED_OFFSET=1): above it CMS random-engine seeds pass 900,000,000 and wrap; one bound for both detectors"; return 1
 }
+# check_pileup_nevents <tag> <nevents>: an ATLAS job with MULTIDET_PILEUP=1 needs at least 4 events. Its digitisation runs
+# as four beam-spot sub-jobs (--splitConfig, atlas/run_atlas.sh) of round(0.22 n), round(0.22 n), round(0.22 n) and the
+# remaining events, and the release divides by zero in a sub-job without events: n = 1 and 2 failed in the first sub-job,
+# n = 3 in the last, after generation and simulation. Called by run_all.sh before the generator and by atlas/run_atlas.sh.
+check_pileup_nevents() {
+  [ "$2" -ge 4 ] 2>/dev/null && return 0
+  echo "[$1] MULTIDET_PILEUP=1: $2 events, at least 4 are needed: the ATLAS digitisation runs as four beam-spot sub-jobs (22, 22, 22 and 34% of the events) and the release fails on a sub-job without events"; return 1
+}
 
 # Bind mounts every containerised step needs on this site: CVMFS (software), EOS + the Kerberos
 # credential cache (EOS FUSE authorises container processes through the host's krb5 ticket in

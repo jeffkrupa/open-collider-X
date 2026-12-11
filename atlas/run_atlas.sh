@@ -73,6 +73,7 @@ case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[atlas] MULTIDET_PILEUP='${MULTIDE
 case "${ATLAS_PILEUP_WORKERS}" in *[!0-9]*|0) echo "[atlas] ATLAS_PILEUP_WORKERS='${ATLAS_PILEUP_WORKERS}': empty or a positive integer"; exit 1;; esac
 PU_RECO=""; PU_RECORD=""; PU_POOL=""   # text appended to / after the Reco_tf line of atlas_chain.sh; the pool directory to bind
 if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
+  check_pileup_nevents atlas "${NEV}" || exit 1   # fewer than 4 events: a digitisation sub-job would have none (scripts/common.sh)
   [ -n "${MULTIDET_PILEUP_POOL}" ] && [ -d "${MULTIDET_PILEUP_POOL}" ] || { echo "[atlas] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=<directory written by pileup/build_pool.sh, or a directory of such directories> (got '${MULTIDET_PILEUP_POOL}')"; exit 1; }
   PU_POOL="$(cd "${MULTIDET_PILEUP_POOL}" && pwd)"
   if [ -s "${PU_POOL}/atlas/HITS.pool.root" ]; then PU_FILES="${PU_POOL}/atlas/HITS.pool.root"
