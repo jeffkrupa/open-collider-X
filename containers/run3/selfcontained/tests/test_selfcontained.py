@@ -911,7 +911,7 @@ class EntryPoint(unittest.TestCase):
         e.update(REPO_TARBALL=f"{T}/repo.tar.gz", MULTIDET_NATIVE="1", SCRATCH_BASE=scratch or f"{T}/scratch", MULTIDET_CPUS="1")
         e.update(env or {})
         lead = ["ttbar", "7", "5", final or f"{T}/out/seed7"] if args != ("ARRAY",) else []
-        r = subprocess.run(["bash", ENTRYPOINT, *lead, *(a for a in args if a != "ARRAY")], capture_output=True, text=True, env=e)
+        r = subprocess.run(["bash", ENTRYPOINT, *lead, *(a for a in args if a != "ARRAY")], capture_output=True, text=True, env=e, cwd=T)   # cwd: the stand-in job writes a relative final directory there
         job = [l[4:] for l in r.stdout.splitlines() if l.startswith("JOB ")]
         return r, (job[0] if job else None)
 
