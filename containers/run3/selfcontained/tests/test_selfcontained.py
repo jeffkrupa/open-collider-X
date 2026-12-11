@@ -1030,7 +1030,7 @@ class EntryPoint(unittest.TestCase):
     def run_ep(self, T, *args, env=None, final=None, scratch=None):
         if not os.path.exists(f"{T}/repo.tar.gz"):
             for p, text in (("config/versions.env", 'echo "pins of a stand-in"; echo "image /nowhere"; exit 0\n'), ("PROVENANCE", "commit: stand-in\n"),
-                            ("condor/job.sh", 'echo "JOB $*"; echo "JOBTMP ${TMPDIR}"; mkdir -p "$4" && echo x > "$4/result"\n')):
+                            ("condor/job.sh", 'echo "JOB $*"; echo "JOBTMP ${TMPDIR}"; echo "JOBMARK ${MULTIDET_PILEUP_POOL_CHECKED-}"; mkdir -p "$4" && echo x > "$4/result"\n')):
                 os.makedirs(os.path.dirname(f"{T}/repo/{p}"), exist_ok=True); wr(f"{T}/repo/{p}", text)
             subprocess.run(["tar", "czf", f"{T}/repo.tar.gz", "-C", f"{T}/repo", "."], check=True)
             os.makedirs(f"{T}/scratch"); os.makedirs(f"{T}/out")
@@ -1138,6 +1138,15 @@ class EntryPoint(unittest.TestCase):
             self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr); self.assertIn("fewer than MULTIDET_PILEUP_MIN_POOL=4000", r.stdout)
             r, job = self.run_ep(T, env=dict(on, MULTIDET_PILEUP_MIN_POOL="0", CMS_PILEUP_MIN_POOL="0", CMS_PILEUP_MAX_FILE_EVENTS="0"))
             self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/seed7 min 0"), r.stdout + r.stderr)
+            # (review-flip F10) the job gets the marker of the passed check (it does not read the pool's files again); one that
+            # came in with the environment is dropped
+            mark = lambda r: [l[8:] for l in r.stdout.splitlines() if l.startswith("JOBMARK ")]
+            r, job = self.run_ep(T, env=dict(on, MULTIDET_PILEUP_MIN_POOL="500", CMS_PILEUP_MIN_POOL="0", CMS_PILEUP_MAX_FILE_EVENTS="0", MULTIDET_PILEUP_POOL_CHECKED="stale"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertNotIn("MULTIDET_PILEUP_POOL_CHECKED", r.stdout)
+            self.assertEqual(len(mark(r)), 1); self.assertTrue(mark(r)[0].startswith(f"{T}/pool|") and mark(r)[0].endswith("|500/0/0|atlas cms"), mark(r))
+            for env in ({"MULTIDET_PILEUP": "0"}, dict(on, JOB_STEPS="gen", MULTIDET_SITE="")):                   # nothing checked: no marker
+                r, job = self.run_ep(T, env=dict(env, MULTIDET_PILEUP_POOL_CHECKED="stale"))
+                self.assertEqual((r.returncode, mark(r)), (0, [""]), (env, r.stdout + r.stderr))
 
 
 if __name__ == "__main__":

@@ -124,8 +124,13 @@ fi
 # pileup: the switch (MULTIDET_PILEUP, its default is in scripts/common.sh of the repository being run) and, with pileup, the pool
 # that must be bound into the container (-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>), checked by that repository's
 # check_pileup before anything runs (exit code 2). A repository without scripts/common.sh (a stand-in) is left to the job.
+# The marker of a passed pool check goes to the job, which then does not read the pool's files again (scripts/common.sh
+# pool_mark); one that came in with the environment is not trusted.
+unset MULTIDET_PILEUP_POOL_CHECKED
 if COMMON_SH="$(from_tar scripts/common.sh)" && [ -n "${COMMON_SH}" ]; then
-  PU="$(bash -c "${COMMON_SH}"$'\n''check_pileup multidet-run3 "$1"' check_pileup "${JOB_STEPS:-gen atlas cms}" 2>&1)" || { echo "${PU}"; exit 2; }
+  PU="$(bash -c "${COMMON_SH}"$'\n''check_pileup multidet-run3 "$1" && echo "MULTIDET_PILEUP_POOL_CHECKED=${MULTIDET_PILEUP_POOL_CHECKED:-}"' check_pileup "${JOB_STEPS:-gen atlas cms}" 2>&1)" || { echo "${PU}"; exit 2; }
+  PU_MARK="$(sed -n 's/^MULTIDET_PILEUP_POOL_CHECKED=//p' <<< "${PU}")"; PU="$(grep -v '^MULTIDET_PILEUP_POOL_CHECKED=' <<< "${PU}" || true)"
+  [ -z "${PU_MARK}" ] || export MULTIDET_PILEUP_POOL_CHECKED="${PU_MARK}"
   [ -z "${PU}" ] || echo "${PU}"
 else echo "[multidet-run3] no scripts/common.sh in ${REPO_TARBALL}: the pileup settings are checked by the job"; fi
 

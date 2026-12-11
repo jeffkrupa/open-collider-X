@@ -77,20 +77,55 @@ pool_files() {
   if [ -s "$1/${rel}" ]; then echo "$1/${rel}"; return 0; fi
   for f in "$1"/*/"${rel}"; do [ -e "$f" ] && echo "$f"; done | LC_ALL=C sort
 }
-# pool_counts <pool dir> <atlas|cms>: "<events> <files> <files not in a manifest> <events of the largest file>" of that
-# detector's pool files (pool_files), from the manifests that pileup/pool_manifest.py writes, <pool>/pool_manifest.txt and
-# <pool>/*/pool_manifest.txt (lines "<detector> <events> <bytes> <path relative to the manifest's directory>"). No ROOT file
-# is opened. A file whose size is not the one of its line (rewritten since) counts as not in a manifest.
+# pool_stat <files, one per line>: "F <path> <bytes>" per file, one stat each (the sizes that the manifest check compares and
+# that check_pileup's test for an empty file reads)
+pool_stat() { echo "$1" | xargs stat -L -c 'F %n %s'; }
+# pool_manifests <pool dir>: "M <path>" for <pool>/pool_manifest.txt and each <pool>/*/pool_manifest.txt that is a file
+pool_manifests() { local m; for m in "$1/pool_manifest.txt" "$1"/*/pool_manifest.txt; do [ -f "${m}" ] && echo "M ${m}"; done; return 0; }
+# pool_limited <atlas|cms>: true when a pool limit of that detector (check_pool_floor) is set, i.e. neither empty nor 0
+pool_limited() {
+  local v="${MULTIDET_PILEUP_MIN_POOL:-}"; [ "$1" = cms ] && v="${CMS_PILEUP_MIN_POOL:-}${CMS_PILEUP_MAX_FILE_EVENTS:-}"
+  [ -n "${v//0/}" ]
+}
+# pool_counts <pool dir> <atlas|cms> [<pool_stat of its files> [<pool_manifests of the pool>]]: "<events> <files> <files not
+# in a manifest> <events of the largest file>" of that detector's pool files (pool_files), from the manifests that
+# pileup/pool_manifest.py writes, <pool>/pool_manifest.txt and <pool>/*/pool_manifest.txt (lines "<detector> <events>
+# <bytes> <path relative to the manifest's directory>"). No ROOT file is opened. A file whose size is not the one of its line
+# (rewritten since) counts as not in a manifest. The optional arguments (check_pileup has them already, for both detectors)
+# save listing and stating the files and the manifests again.
 pool_counts() {
-  local files m; files="$(pool_files "$1" "$2")"
-  [ -n "${files}" ] || { echo "0 0 0 0"; return 0; }
-  { for m in "$1/pool_manifest.txt" "$1"/*/pool_manifest.txt; do [ -f "${m}" ] && echo "M ${m}"; done
-    echo "${files}" | xargs stat -L -c 'F %n %s'; } | awk -v det="$2" '
+  local files st="${3:-}" mans="${4:-}"
+  if [ -z "${st}" ]; then
+    files="$(pool_files "$1" "$2")"
+    [ -n "${files}" ] || { echo "0 0 0 0"; return 0; }
+    st="$(pool_stat "${files}")"
+  fi
+  [ -n "${mans}" ] || mans="$(pool_manifests "$1")"
+  { [ -z "${mans}" ] || echo "${mans}"; echo "${st}"; } | awk -v det="$2" '
     $1 == "M" { d = $2; sub(/\/[^\/]*$/, "", d)
                 while ((getline line < $2) > 0) { if (split(line, a, " ") >= 4 && a[1] == det) { ev[d "/" a[4]] = a[2]; by[d "/" a[4]] = a[3] } }
                 close($2); next }
     $1 == "F" { nf++; if (($2 in ev) && by[$2] == $3) { tot += ev[$2]; if (ev[$2] + 0 > mx) mx = ev[$2] + 0 } else unk++ }
     END { printf "%d %d %d %d\n", tot, nf, unk, mx }'
+}
+# pool_mark <pool dir, as check_pileup resolves it>: what a passed pool check is valid for: the pool's path, the modification
+# time of its directory (a job directory added or removed changes it) and the time and size of its top pool_manifest.txt (written
+# again by pileup/pool_manifest.sh), and the three pool limits; two stats. check_pileup exports it, with the detectors it
+# checked, as MULTIDET_PILEUP_POOL_CHECKED="<pool_mark>|<detectors>". A pool of 3,334 CMS files cost about 64,000 metadata calls
+# per check, and a job checked it in the entry point, condor/job.sh, run_all.sh (twice when ATLAS and CMS run one after the
+# other) and the two detector scripts. Not noticed: a file rewritten inside a job directory of the pool while the job runs (the
+# pool directory does not change). The marker lives in the environment of the job (the entry point drops one it inherits); in
+# a shell that called check_pileup itself it stays until unset: unset MULTIDET_PILEUP_POOL_CHECKED to have the pool read again.
+pool_mark() {
+  printf '%s|%s|%s/%s/%s' "$1" "$(stat -L -c '%.9Y.%s' "$1" "$1/pool_manifest.txt" 2>/dev/null | tr '\n' ' ')" \
+    "${MULTIDET_PILEUP_MIN_POOL:-}" "${CMS_PILEUP_MIN_POOL:-}" "${CMS_PILEUP_MAX_FILE_EVENTS:-}"
+}
+# pool_checked <pool dir> <detector>...: true when MULTIDET_PILEUP_POOL_CHECKED says that this pool, unchanged and with the same
+# limits, passed check_pileup for each of these detectors in this job
+pool_checked() {
+  local m="${MULTIDET_PILEUP_POOL_CHECKED:-}" p="$1" d; shift
+  [ -n "${m}" ] && [ "${m%|*}" = "$(pool_mark "${p}")" ] || return 1
+  for d in "$@"; do [[ " ${m##*|} " == *" ${d} "* ]] || return 1; done
 }
 # check_pool_floor <tag> <pool dir> <atlas|cms>: the size limits of a pileup pool, from its manifests (pool_counts), before
 # anything runs (check_pileup; atlas/run_atlas.sh and cms/run_cms.sh check again):
@@ -103,15 +138,18 @@ pool_counts() {
 # present size: no manifest, an empty one, a file without a line (added later) or with another size (rewritten since) is
 # refused, naming pileup/pool_manifest.sh <pool dir> (which writes the manifest) and the escapes NAME=0. Without a limit of
 # that detector set, neither the files nor the manifests are looked at. Prints nothing when nothing is checked or all is well;
-# returns 1, with the reason, when a limit is not met, cannot be checked, or a value is not a number.
+# returns 1, with the reason, when a limit is not met, cannot be checked, or a value is not a number. Called by the detector
+# scripts (three arguments), it checks nothing more when check_pileup of the same job has passed this pool (pool_checked); a
+# fourth and fifth argument (from check_pileup) are the pool_stat of the files and the pool_manifests of the pool.
 check_pool_floor() {
-  local tag="$1" pool="$2" det="$3" names n v floor maxf=0 ev nf unk mx
+  local tag="$1" pool="$2" det="$3" st="${4:-}" names n v floor maxf=0 ev nf unk mx
   names=MULTIDET_PILEUP_MIN_POOL; [ "${det}" = cms ] && names="CMS_PILEUP_MIN_POOL CMS_PILEUP_MAX_FILE_EVENTS"
   for n in ${names}; do v="${!n:-}"; case "${v}" in *[!0-9]*) echo "[${tag}] ${n}='${v}': empty or 0 (no check), or a number of events"; return 1;; esac; done
   if [ "${det}" = atlas ]; then floor=$(( 10#${MULTIDET_PILEUP_MIN_POOL:-0} ))
   else floor=$(( 10#${CMS_PILEUP_MIN_POOL:-0} )); maxf=$(( 10#${CMS_PILEUP_MAX_FILE_EVENTS:-0} )); fi
   [ "${floor}" != 0 ] || [ "${maxf}" != 0 ] || return 0
-  read -r ev nf unk mx <<< "$(pool_counts "${pool}" "${det}")"
+  [ -n "${st}" ] || ! pool_checked "${pool}" "${det}" || return 0
+  read -r ev nf unk mx <<< "$(pool_counts "${pool}" "${det}" "${st}" "${5:-}")"
   if [ "${unk}" != 0 ]; then   # fail closed: a limit that is set and cannot be checked refuses the job (the CMS limits have no other check)
     echo "[${tag}] MULTIDET_PILEUP=1: ${unk} of ${nf} ${det} pool file(s) of ${pool} are not in a pool_manifest.txt (or have changed since), so ${names// / and } cannot be checked. A manifest for this pool: pileup/pool_manifest.sh ${pool}; or ${names// /=0 }=0 to run without the check"
     return 1
@@ -129,8 +167,11 @@ check_pool_floor() {
 # CMS_STOP_AFTER=sim): MULTIDET_PILEUP_POOL is a readable directory, it holds that detector's pool files (pool_files), none
 # empty or unreadable, only A-Za-z0-9_./+=- in their paths, the pool's size limits if set (check_pool_floor), and
 # CMS_NTHREADS is at most 64. The detector scripts make their own checks as well. Prints the reason and returns 1 when a setting is refused; prints nothing when all is well.
+# The files are read once per job and pool: a check that passes exports the marker MULTIDET_PILEUP_POOL_CHECKED (pool_mark), and
+# a later check of the same job (condor/job.sh after the entry point, run_all.sh, the detector scripts) for the same pool and
+# limits and no other detector skips the files (pool_checked); the switch, the pool directory and CMS_NTHREADS are always checked.
 check_pileup() {
-  local tag="$1" steps=" ${2-gen atlas cms} " dets="" d pool files f
+  local tag="$1" steps=" ${2-gen atlas cms} " dets="" d pool files f st mans=""
   case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[${tag}] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 (no pileup) or 1 (pileup)"; return 1;; esac
   [ "${MULTIDET_PILEUP}" = 1 ] || return 0
   [[ "${steps}" != *" atlas "* ]] || [ "${ATLAS_STOP_AFTER:-}" = sim ] || dets="${dets} atlas"
@@ -140,15 +181,22 @@ check_pileup() {
   [ -n "${pool}" ] && [ -d "${pool}" ] && [ -r "${pool}" ] && [ -x "${pool}" ] || {
     echo "[${tag}] MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=<a readable directory written by pileup/build_pool.sh, or a directory of such directories> (got '${pool}'); MULTIDET_PILEUP=0 turns pileup off"; return 1; }
   pool="$(cd "${pool}" && pwd)"; check_pool_paths "${tag}" "${pool}" || return 1
-  for d in ${dets}; do
-    files="$(pool_files "${pool}" "${d}")"
-    [ -n "${files}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: no ${d} pool file in MULTIDET_PILEUP_POOL=${pool} (${d}/$([ "${d}" = cms ] && echo step1_gensim.root || echo HITS.pool.root) or */${d}/...)"; return 1; }
-    while IFS= read -r f; do
-      check_pool_paths "${tag}" "${f}" || return 1
-      [ -s "${f}" ] && [ -r "${f}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: ${d} pool file ${f} is empty or cannot be read"; return 1; }
-    done <<< "${files}"
-    check_pool_floor "${tag}" "${pool}" "${d}" || return 1
-  done
+  pool_checked "${pool}" ${dets} || {
+    for d in ${dets}; do
+      files="$(pool_files "${pool}" "${d}")"
+      [ -n "${files}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: no ${d} pool file in MULTIDET_PILEUP_POOL=${pool} (${d}/$([ "${d}" = cms ] && echo step1_gensim.root || echo HITS.pool.root) or */${d}/...)"; return 1; }
+      while IFS= read -r f; do
+        check_pool_paths "${tag}" "${f}" || return 1
+        [ -r "${f}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: ${d} pool file ${f} is empty or cannot be read"; return 1; }
+      done <<< "${files}"
+      st="$(pool_stat "${files}" 2>/dev/null)"   # empty: the size of each file, from the one stat that the manifest check reads
+      f="$(awk 'NR == FNR { s[$2] = $3; next } !(($0) in s) || s[$0] == 0 { print; exit }' <(echo "${st}") <(echo "${files}"))"
+      [ -z "${f}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: ${d} pool file ${f} is empty or cannot be read"; return 1; }
+      [ -n "${mans}" ] || ! pool_limited "${d}" || mans="$(pool_manifests "${pool}")"   # listed once for both detectors
+      check_pool_floor "${tag}" "${pool}" "${d}" "${st}" "${mans}" || return 1
+    done
+    export MULTIDET_PILEUP_POOL_CHECKED="$(pool_mark "${pool}")|${dets# }"
+  }
   if [[ " ${dets} " == *" cms "* ]] && [ -n "${CMS_NTHREADS:-}" ]; then
     case "${CMS_NTHREADS}" in *[!0-9]*) echo "[${tag}] CMS_NTHREADS='${CMS_NTHREADS}': a positive integer"; return 1;; esac
     [ "${CMS_NTHREADS}" -le 64 ] 2>/dev/null || { echo "[${tag}] MULTIDET_PILEUP=1: CMS_NTHREADS=${CMS_NTHREADS}: at most 64 (a seed has 64 engine seeds per module, one per stream)"; return 1; }

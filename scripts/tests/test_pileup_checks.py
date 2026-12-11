@@ -151,6 +151,46 @@ def manifest(d, rows):
         for det, n, p in rows: f.write(f"{det} {n} {os.path.getsize(os.path.join(d, p))} {p}\n")
 
 
+class Marker(unittest.TestCase):
+    """(review-flip F10) the files of a pool are read once per job: a check that passes exports MULTIDET_PILEUP_POOL_CHECKED, and
+    a later check in the same process tree (the same pool, unchanged, the same limits, no other detector) does not read them"""
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(); self.p = p = pool(self.td.name)
+        for j in ("seed100001", "seed100002"): manifest(f"{p}/{j}", [("atlas", 250, "atlas/HITS.pool.root"), ("cms", 250, "cms/step1_gensim.root")])
+        self.on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": p, "MULTIDET_PILEUP_MIN_POOL": "500", "CMS_PILEUP_MIN_POOL": "500", "CMS_PILEUP_MAX_FILE_EVENTS": "0"}
+        f = f"{p}/seed100002/cms/step1_gensim.root"
+        self.first = f"printf x > {f} && check_pileup t"                            # the first check, of the pool as made
+        self.empty = f": > {f}"                                                      # then a pool file emptied
+        self.refused = f"MULTIDET_PILEUP=1: cms pool file {f} is empty or cannot be read"
+    def tearDown(self): self.td.cleanup()
+
+    def test_marker(self):
+        rc, out = sh("check_pileup t && bash -c 'echo \"$MULTIDET_PILEUP_POOL_CHECKED\"'", self.on)   # exported: the job's children see it
+        self.assertEqual(rc, 0); self.assertTrue(out.startswith(self.p + "|") and out.endswith("|500/500/0|atlas cms"), out)
+        self.assertEqual(sh("check_pileup t gen && echo \"<${MULTIDET_PILEUP_POOL_CHECKED-}>\"", self.on), (0, "<>"))   # nothing checked: no marker
+        self.assertEqual(sh("check_pool_floor t /no/such/pool atlas; echo \"<${MULTIDET_PILEUP_POOL_CHECKED-}>\"", self.on)[1].splitlines()[-1], "<>")
+
+    def test_a_repeat_check_reads_no_file(self):
+        rc, out = sh(f"{self.first} && {self.empty} && check_pileup t2 && echo skipped && check_pool_floor cms {self.p} cms && echo floor-skipped"
+                     " && unset MULTIDET_PILEUP_POOL_CHECKED && check_pileup t3", self.on)
+        self.assertEqual((rc, out), (1, f"skipped\nfloor-skipped\n[t3] {self.refused}"))
+        rc, out = sh(f"{self.first}; {self.empty}; check_pool_floor cms {self.p} cms", dict(self.on, CMS_PILEUP_MAX_FILE_EVENTS="5"))   # a failed
+        self.assertEqual(rc, 1); self.assertIn("more than CMS_PILEUP_MAX_FILE_EVENTS=5", out)                                             # check leaves
+        self.assertIn("so CMS_PILEUP_MIN_POOL and CMS_PILEUP_MAX_FILE_EVENTS cannot be checked", out)                                    # no marker
+
+    def test_what_makes_it_check_again(self):
+        for again in ("CMS_PILEUP_MIN_POOL=400 check_pileup t2",                                    # other limits
+                      f"mkdir {self.p}/seed100003 && check_pileup t2",                              # a job directory added
+                      f"echo '# rewritten' > {self.p}/pool_manifest.txt && check_pileup t2",        # a top manifest written
+                      f"echo '# again' >> {self.p}/pool_manifest.txt && check_pileup t2",           # and written again
+                      f"MULTIDET_PILEUP_POOL={self.td.name}/./pool check_pileup t2 && echo not-again"):   # the same pool by another name: not again
+            rc, out = sh(f"{self.first} && {self.empty} && {again}", self.on)
+            if again.endswith("not-again"): self.assertEqual((rc, out), (0, "not-again")); continue
+            self.assertEqual((rc, out), (1, f"[t2] {self.refused}"), again)
+        rc, out = sh(f"printf x > {self.p}/seed100002/cms/step1_gensim.root && check_pileup t 'gen atlas' && {self.empty} && check_pileup t2", self.on)
+        self.assertEqual((rc, out), (1, f"[t2] {self.refused}"))                                     # a detector that was not checked
+
+
 class Floors(unittest.TestCase):
     """the pool floors (check_pool_floor), read from pool_manifest.txt without opening a ROOT file"""
     def setUp(self):
