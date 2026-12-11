@@ -563,11 +563,12 @@ class LayerScript(unittest.TestCase):
 
 FAKE_PODMAN = r"""#!/bin/bash
 # a podman that runs nothing: every call is logged, the "images" are the lines of the file $SHIM_IMAGES, the "containers" the
-# lines of $SHIM_IMAGES.c (name, state, exit code). A word in the file $SHIM_IMAGES.fail (run, commit) makes that call fail once.
+# lines of $SHIM_IMAGES.c (name, state, exit code). A line "run" or "commit" in the file $SHIM_IMAGES.fail makes one such call
+# fail (and is taken out); "run" stands for the run of a stage container, one with --name.
 echo "$*" >> "$SHIM_LOG"
 C="$SHIM_IMAGES.c"; F="$SHIM_IMAGES.fail"; touch "$C"
 drop() { grep -v "^$1 " "$C" > "$C.new"; mv "$C.new" "$C"; }
-fail_once() { grep -qx "$1" "$F" 2>/dev/null || return 1; grep -vx "$1" "$F" > "$F.new"; mv "$F.new" "$F"; }
+fail_once() { grep -qx "$1" "$F" 2>/dev/null || return 1; sed -i "0,/^$1\$/{//d}" "$F"; }
 case "$1 $2" in
   "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
   "info --format") case "$3" in *TmpDir*) echo "${SHIM_TMPD:-$SHIM_STORE}";; *) echo "$SHIM_STORE";; esac;;
@@ -576,8 +577,9 @@ case "$1 $2" in
   "rmi "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -vxF -- "$2" "$SHIM_IMAGES" > "$SHIM_IMAGES.new"; mv "$SHIM_IMAGES.new" "$SHIM_IMAGES"; };;
   "images "*) sed 's|^|localhost/|' "$SHIM_IMAGES";;
   "run "*) name=""; prev=""; for a in "$@"; do [ "$prev" != --name ] || name="$a"; prev="$a"; done      # a container stays only with --name
-    if fail_once run; then [ -z "$name" ] || echo "$name exited 1" >> "$C"; exit 1; fi
-    [ -z "$name" ] || echo "$name exited 0" >> "$C";;
+    [ -n "$name" ] || exit 0
+    if fail_once run; then echo "$name exited 1" >> "$C"; exit 1; fi
+    echo "$name exited 0" >> "$C";;
   "inspect "*) grep "^${@: -1} " "$C" | cut -d' ' -f2-; grep -q "^${@: -1} " "$C";;
   "rm "*) drop "${@: -1}";;
   "commit "*) grep -q "^${@: -2:1} exited 0$" "$C" || exit 125; ! fail_once commit || exit 125; echo "${@: -1}" >> "$SHIM_IMAGES";;
@@ -769,6 +771,47 @@ class BuildSh(unittest.TestCase):
             r = self.build(T, "-o", f"{T}/out2.tar.zst")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(rd(f"{T}/out2.tar.zst.buildkey").strip(), b["final"].split("-")[-2])
+
+    def test_a_failed_commit_does_not_copy_the_layer_again(self):
+        """(review S8) The commit of a layer fails (disk full, a kill) after the script in the container has copied everything:
+        the next run commits that container and does not run the layer script again. A container whose script failed is
+        removed and the layer starts from zero; one that still runs stops the build."""
+        with tempfile.TemporaryDirectory() as T:
+            lists, cond = self.inputs(T)
+            layer_runs = lambda calls, l: [c for c in calls if c.startswith("run ") and c.endswith(f"/scripts/layer.sh {l}")]
+            wr(f"{T}/images.fail", "commit\n")
+            r = self.build(T, "base", "layers")
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            n = self.names(self.dry(T))
+            self.assertEqual(rd(f"{T}/images").split(), [n["base"]])                          # no image of the layer
+            self.assertEqual(len(layer_runs(self.podman_calls(T), "l1")), 1)
+            n0 = len(self.podman_calls(T))
+            r = self.build(T, "base", "layers")                                             # the same command again
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            calls = self.podman_calls(T)[n0:]
+            self.assertEqual(layer_runs(calls, "l1"), [], "the layer was copied a second time")
+            self.assertIn("not run again, commit only", r.stdout)
+            self.assertEqual(len(layer_runs(calls, "l2")), 1)
+            self.assertEqual([c.split()[-1] for c in calls if c.startswith("commit ")], [n["l1"], n["l2"]])
+            self.assertEqual(rd(f"{T}/images.c"), "")                                         # no container is left
+            # the script of a layer fails: its container is not committed by the next run, the layer runs again
+            wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n/cvmfs/b.test/one-more\n"); wr(f"{T}/images.fail", "run\n")
+            r = self.build(T, "base", "layers")
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(" exited 1\n", rd(f"{T}/images.c"))
+            n0 = len(self.podman_calls(T))
+            r = self.build(T, "base", "layers")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(len(layer_runs(self.podman_calls(T)[n0:], "l2")), 1)
+            self.assertNotIn("commit only", r.stdout)
+            # a container of this stage that still runs
+            wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n/cvmfs/b.test/two-more\n")
+            c = [w for l in self.dry(T).stdout.splitlines() if l.startswith("+ ") and " run --name " in l and l.endswith("layer.sh l2") for w in [l.split(" --name ")[1].split()[0]]][0]
+            wr(f"{T}/images.c", f"{c} running 0\n"); n0 = len(self.podman_calls(T))
+            r = self.build(T, "base", "layers")
+            self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
+            self.assertIn(f"container {c} is running", r.stdout)
+            self.assertFalse([x for x in self.podman_calls(T)[n0:] if x.split()[0] in ("rm", "commit") or x.startswith("run --name")])
 
 
 if __name__ == "__main__":

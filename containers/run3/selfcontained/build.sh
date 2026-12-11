@@ -260,12 +260,12 @@ PRE_IDS="$(for p in "${PRE_IN[@]}"; do git -C "${REPO}" rev-parse --verify "${CO
 [ "$(wc -l <<< "${PRE_IDS}")" = "${#PRE_IN[@]}" ] || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
 KEY_PRE="$( { echo "${KEY_BASE} ${GEN_BIN} ${CMS_WORK_AREA}"; echo "${PRE_IDS}"; prebuilt_script; } | key)"
 PRE_TAG="${NAME}-stage:prebuilt-${KEY_PRE}-${ARCH}"
-LAYER_TAGS=(); k="${KEY_PRE}"
+LAYER_TAGS=(); LAYER_CTRS=(); k="${KEY_PRE}"
 for l in "${LAYERS[@]}"; do
   k="$( { echo "${k} ${l}"; [ ! -f "${LISTS}/${l}.list" ] || cat "${LISTS}/${l}.list"; echo --
           awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_whole.txt"; echo --; awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_siblings.txt"; echo --
           excl_paths; layer_script; } | key)"
-  LAYER_TAGS+=("${NAME}-stage:${l}-${k}-${ARCH}")
+  LAYER_TAGS+=("${NAME}-stage:${l}-${k}-${ARCH}"); LAYER_CTRS+=("${NAME}-build-${l}-${k}")
 done
 FINAL_CONFIG="--change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]'"
 KEY_FINAL="$( { echo "${k} ${COMMIT}"; for f in SHA256SUMS atlas/dblookup.xml atlas/setup.sh; do echo "$f"; cat "${COND}/$f" 2>/dev/null || echo "(not there)"; done
@@ -275,7 +275,26 @@ say "keys: base ${KEY_BASE}, prebuilt ${KEY_PRE}, last layer ${k}, final ${KEY_F
 if command -v "${PODMAN}" >/dev/null 2>&1; then   # stage images of other lists, conditions or commits: never reused, but they take space
   OLD="$("${PODMAN}" images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | sed 's|^localhost/||' | grep -E "^${NAME}-(base|stage):" | grep -vxF -e "${BASE_TAG}" -e "${PRE_TAG}" -e "${FINAL_STAGE}" $(printf -- '-e %s ' ${LAYER_TAGS[@]+"${LAYER_TAGS[@]}"}) | tr '\n' ' ' || true)"
   [ -z "${OLD}" ] || say "stage images in the store that this build does not use (made from other lists, conditions or commit; remove them with podman rmi when they are not wanted): ${OLD}"
+  OLD="$("${PODMAN}" ps -a --format '{{.Names}}' 2>/dev/null | grep -E "^${NAME}-build-" | grep -vxF -e "${NAME}-build-prebuilt-${KEY_PRE}" -e "${NAME}-build-final-${KEY_FINAL}" $(printf -- '-e %s ' ${LAYER_CTRS[@]+"${LAYER_CTRS[@]}"}) | tr '\n' ' ' || true)"
+  [ -z "${OLD}" ] || say "containers of other builds in the store (each holds what its stage had copied; remove them with podman rm when they are not wanted): ${OLD}"
 fi
+
+# stage_container <container> <image to make> <options of the commit> <arguments of podman run after --name <container>>
+# The container of a stage is named after the stage and its key. When a run stopped between the end of the script in the container
+# and the end of the commit (disk full, a kill, a lost session), the container is still there, with exit code 0, and holds all
+# the stage had copied: the next run commits it and does not read the layer from CVMFS again. A container that ended in any
+# other way is removed and the stage starts from zero.
+stage_container() {
+  local c="$1" t="$2" opts="$3" args="$4" st=""
+  [ "${DRY}" = 1 ] || st="$("${PODMAN}" inspect --type container --format '{{.State.Status}} {{.State.ExitCode}}' "$c" 2>/dev/null || true)"
+  case "${st}" in
+    "exited 0") say "container ${c} is there and its script ended with exit code 0 (an earlier run stopped at the commit): not run again, commit only";;
+    running*) say "container ${c} is running (another build.sh on this node, or the rest of an interrupted one): wait for it, or remove it with podman rm -f ${c}; then run this again"; exit 5;;
+    *) doit "${PODMAN} rm -f ${c} >/dev/null 2>&1 || true"
+       doit "${PODMAN} run --name ${c} ${args}";;
+  esac
+  doit "${PODMAN} commit --format docker ${opts} ${c} ${t} && ${PODMAN} rm ${c}"
+}
 
 # ---- stages -----------------------------------------------------------------------------------------------------------
 if has_stage base; then
@@ -301,9 +320,8 @@ if has_stage prebuilt; then
   if tag_exists "${PRE_TAG}"; then say "skip: ${PRE_TAG} exists"
   else
     prepare_src; emit_script prebuilt.sh prebuilt_script
-    doit "${PODMAN} rm -f ocx-prebuilt >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-prebuilt ${RUNOPTS} -v ${CVMFS}:/cvmfs:ro,rslave -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
-    doit "${PODMAN} commit --format docker --message 'prebuilt gen_hepmc and CMSSW work area' ocx-prebuilt ${PRE_TAG} && ${PODMAN} rm ocx-prebuilt"
+    stage_container "${NAME}-build-prebuilt-${KEY_PRE}" "${PRE_TAG}" "--message 'prebuilt gen_hepmc and CMSSW work area'" \
+      "${RUNOPTS} -v ${CVMFS}:/cvmfs:ro,rslave -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
   fi
 fi
 
@@ -318,9 +336,8 @@ if has_stage layers; then
     if [ "${REPOS_SEEN}" = 0 ] && [ ${#REPOS[@]} -gt 0 ]; then   # once, before the first layer that is copied
       doit "${PODMAN} run --rm ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro,rslave -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/repos.sh ${REPOS[*]}"; REPOS_SEEN=1
     fi
-    doit "${PODMAN} rm -f ocx-layer >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-layer ${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro,rslave -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
-    doit "${PODMAN} commit --format docker --message 'software layer ${l}' ocx-layer ${t} && ${PODMAN} rm ocx-layer"
+    stage_container "${LAYER_CTRS[$i]}" "${t}" "--message 'software layer ${l}'" \
+      "${RUNOPTS} -v ${CVMFS}:/cvmfs-src:ro,rslave -v '${LISTS}:/lists:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/layer.sh ${l}"
     PREV="${t}"
   done
 else
@@ -339,9 +356,8 @@ if has_stage final; then
     doit "printf 'tag=%s\ncommit=%s\nbuilt=%s\nbase=%s\nplatform=linux/%s\nrecipe=selfcontained/build.sh (layers: ${LAYERS[*]})\nbuildkey=%s\n' '${FINAL_TAG}' '${COMMIT}' \"\$(date -u +%FT%TZ)\" '${ROOTFS##*/}' ${ARCH} ${KEY_FINAL} > '${CTX}/IMAGE_INFO'"
     doit "cp '${LISTS}/excludes.txt' '${CTX}/excludes.txt'"
     emit_script final.sh final_script
-    doit "${PODMAN} rm -f ocx-final >/dev/null 2>&1 || true"
-    doit "${PODMAN} run --name ocx-final ${RUNOPTS} -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
-    doit "${PODMAN} commit --format docker --message 'conditions, repository ${C7}' ${FINAL_CONFIG} ocx-final ${FINAL_STAGE} && ${PODMAN} rm ocx-final"
+    stage_container "${NAME}-build-final-${KEY_FINAL}" "${FINAL_STAGE}" "--message 'conditions, repository ${C7}' ${FINAL_CONFIG}" \
+      "${RUNOPTS} -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
   fi
   doit "${PODMAN} tag ${FINAL_STAGE} ${FINAL_TAG}"   # also after "skip": an image of this name from other lists or conditions loses the name
 fi
