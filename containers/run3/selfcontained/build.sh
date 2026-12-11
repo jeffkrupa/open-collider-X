@@ -4,9 +4,9 @@
 #   containers/run3/selfcontained/build.sh --dry-run -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #   containers/run3/selfcontained/build.sh -n lxplus988 -l LISTDIR -c CONDDIR [-C COMMIT] [-w WORKDIR] [-o OUT.tar.zst] [stage...]
 #
-#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build needs about 73 GB
+#   -n NODE     the node this runs on (`hostname -s` must equal it; required unless --dry-run): the build needs about 72 GB
 #               free on the disk of that node that holds the podman store and podman's temporary directory (x86_64 lists with
-#               real sizes, 36.0 GB of content; 66 GB for the aarch64 lists, 30.2 GB; the archive on the same disk adds
+#               real sizes, 36.0 GB of content: 72.1 GB by the dry run; about 66 GB for the aarch64 lists, 30.2 GB; the archive on the same disk adds
 #               nothing to these). The script computes the number from the lists, prints it (lines "space:")
 #               and stops with exit code 3 if it is not free; --dry-run prints it too. So name the node and run it in tmux.
 #   -l LISTDIR  OUTDIR of mklist.py (<layer>.list, layers.txt, dirs_whole.txt, dirs_siblings.txt, excludes.txt, arch.txt,
@@ -26,15 +26,22 @@
 #   --print-final-script   print the script of the final stage (conditions, repository, entry point) and exit
 #   --dry-run   print every command, the scripts run in the containers and the list sizes; read nothing under /cvmfs (one stat of
 #               the rootfs path), create no image, no file
-#   stages      base prebuilt layers final save   (default: all but save, plus save when -o is given). Each stage is skipped
+#   stages      base layers prebuilt final save   (default: all but save, plus save when -o is given), made in this order,
+#               each on the image of the one before. Each stage is skipped
 #               when its product exists (podman image / the output file), so a failed run is restarted by running it again.
 #               Exit codes: 2 arguments or inputs, 3 not enough space, 4 rootfs or a repository not there, 5 an archive or
 #               stage image that is not of this build.
 #
-# Images: multidet-base:alma9-<date>-<key>-<arch> (the pinned ATLAS AlmaLinux 9 rootfs), multidet-stage:{prebuilt,<layer>,
+# Images: multidet-base:alma9-<date>-<key>-<arch> (the pinned ATLAS AlmaLinux 9 rootfs), multidet-stage:{<layer>,prebuilt,
 # final}-<key>-<arch>, and the name of the result, multidet-run3:<commit, 7>-sc-<arch>. <arch> is amd64 or arm64 as in
 # containers/run3/build.sh. <key> is a short hash of what the stage was made from (lists, conditions set, commit, the scripts
 # below: see "keys"), so a stage made from other inputs is never taken for the present one.
+# Order: the layers (copied from CVMFS: 36.0 GB of the 38.5 GB of the x86_64 build) depend only on the base and the lists; prebuilt
+# (gen_hepmc and the CMSSW work area, built from files of the repository) lies on top of them, so that a change of those files
+# (scripts/common.sh is one) makes prebuilt and final again and copies nothing from CVMFS again. Neither depends on the
+# other: prebuilt writes only /opt/multidet/gen and /opt/multidet/cmswork (and its own /src, a bind) and reads the host's
+# /cvmfs, bound over the image's /cvmfs; a layer writes only /cvmfs and /tmp/{repos,excl,whole,sib}.txt and reads nothing of
+# /opt/multidet. So the image holds the same files in either order (toy builds, fix-flip-2 item 8).
 # Which commands are podman only: `podman import`, `podman commit --format docker --change`, `podman save --format docker-archive`
 # and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
 # podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
@@ -52,8 +59,8 @@
 # visible in a container (exit 4 if not), so that a missing repository does not stop a layer at its end.
 #
 # Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
-# and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage and in `prebuilt` (the
-# compilers and releases are read from the host's /cvmfs). Do not run it before the user has confirmed the copy scope.
+# and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage; `prebuilt` reads the
+# compilers and releases from the host's /cvmfs and copies nothing. Do not run it before the user has confirmed the copy scope.
 #
 # Tests only (tests/test_selfcontained.py, toy builds): BUILD_TEST_ROOTFS=<dir> stands for the pinned rootfs and
 # BUILD_TEST_CVMFS=<dir> for the host's /cvmfs. The images are then named ocxtest-* instead of multidet-*, so that a toy
@@ -69,13 +76,13 @@ while [ $# -gt 0 ]; do
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;;
     --print-layer-script) PRINT_LAYER=layer; shift;;
     --print-final-script) PRINT_LAYER=final; shift;;
-    base|prebuilt|layers|final|save) STAGES+=("$1"); shift;;
+    base|layers|prebuilt|final|save) STAGES+=("$1"); shift;;
     *) echo "build.sh: unknown argument $1 (see --help)" >&2; exit 2;;
   esac
 done
 if [ "${PRINT_LAYER}" != 0 ]; then sed -n "/^${PRINT_LAYER}_script() { cat <<'EOS'\$/,/^EOS\$/p" "$0" | sed '1d;$d'; exit 0; fi   # the literal text below
 [ -n "${LISTS}" ] && [ -n "${COND}" ] || { echo "build.sh: -l LISTDIR and -c CONDDIR are required (see --help)" >&2; exit 2; }
-[ ${#STAGES[@]} -gt 0 ] || { STAGES=(base prebuilt layers final); [ -z "${OUT}" ] || STAGES+=(save); }
+[ ${#STAGES[@]} -gt 0 ] || { STAGES=(base layers prebuilt final); [ -z "${OUT}" ] || STAGES+=(save); }
 has_stage() { local s; for s in "${STAGES[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
 [ -s "${LISTS}/layers.txt" ] || { echo "build.sh: ${LISTS}/layers.txt missing: run mklist.py first" >&2; exit 2; }
 LAYERS=(); while IFS= read -r l; do [ -n "$l" ] && LAYERS+=("$l"); done < "${LISTS}/layers.txt"
@@ -195,7 +202,7 @@ EOS
 }
 prebuilt_script() { cat <<'EOS'
 #!/bin/bash
-# runs in the container of the base image, the host's /cvmfs bound read-only at /cvmfs, the repository at /src
+# runs in a container of the last layer's image, the host's /cvmfs bound read-only over its /cvmfs, the repository at /src
 set -euo pipefail
 mkdir -p /opt/multidet/gen /opt/multidet/cmswork
 cd /src
@@ -255,12 +262,12 @@ emit_script() {   # <name> <function>: dry run prints it, a real run writes it
 # first 10 hex digits of the sha256 of the stage's inputs. Each key includes the key of the stage below, so a change low in the
 # stack renames everything above it.
 #   base      the rootfs path and the tar options of the import
-#   prebuilt  base + the prebuilt script + what gen/build.sh and cms/build.sh read from the commit: gen/, cms/build.sh,
-#             cms/HepMCTools/, config/versions.env, scripts/common.sh (their git object names). Not the whole commit: the layers
-#             lie on top of this stage, and a change of any other file would then copy all of them from CVMFS again.
-#   <layer>   the stage below + this layer's list, its rows of dirs_whole.txt and dirs_siblings.txt, the paths of excludes.txt
-#             and the layer script
-#   final     the last layer + the commit + the conditions set (SHA256SUMS, atlas/dblookup.xml, atlas/setup.sh) + the final
+#   <layer>   the stage below (base for the first) + this layer's list, its rows of dirs_whole.txt and dirs_siblings.txt, the
+#             paths of excludes.txt and the layer script. Nothing of the repository: a commit leaves every layer as it is.
+#   prebuilt  the last layer + the prebuilt script + what gen/build.sh and cms/build.sh read from the commit: gen/,
+#             cms/build.sh, cms/HepMCTools/, config/versions.env, scripts/common.sh (their git object names). Not the whole
+#             commit, so that another commit with the same files reuses it too.
+#   final     prebuilt + the commit + the conditions set (SHA256SUMS, atlas/dblookup.xml, atlas/setup.sh) + the final
 #             script, the paths of excludes.txt and the configuration of the image
 # The image a user runs keeps its name multidet-run3:<commit, 7>-sc-<arch>: the final stage gives that name to the image
 # multidet-stage:final-<key>-<arch> each time it runs, so the name always points to the image made from the present lists,
@@ -270,26 +277,26 @@ excl_paths() { grep '^/cvmfs/' "${LISTS}/excludes.txt" || true; }
 BASE_TAR="tar -C '${ROOTFS}' --owner=0 --group=0 --numeric-owner -cf - ."
 KEY_BASE="$(echo "${BASE_TAR}" | key)"
 BASE_TAG="${NAME}-base:alma9-${ALMA_DATE}-${KEY_BASE}-${ARCH}"
-PRE_IN=(gen cms/build.sh cms/HepMCTools config/versions.env scripts/common.sh)
-PRE_IDS="$(for p in "${PRE_IN[@]}"; do git -C "${REPO}" rev-parse --verify "${COMMIT}:${p}"; done)" || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
-[ "$(wc -l <<< "${PRE_IDS}")" = "${#PRE_IN[@]}" ] || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
-KEY_PRE="$( { echo "${KEY_BASE} ${GEN_BIN} ${CMS_WORK_AREA}"; echo "${PRE_IDS}"; prebuilt_script; } | key)"
-PRE_TAG="${NAME}-stage:prebuilt-${KEY_PRE}-${ARCH}"
-LAYER_TAGS=(); LAYER_CTRS=(); k="${KEY_PRE}"
+LAYER_TAGS=(); LAYER_CTRS=(); k="${KEY_BASE}"
 for l in "${LAYERS[@]}"; do
   k="$( { echo "${k} ${l}"; [ ! -f "${LISTS}/${l}.list" ] || cat "${LISTS}/${l}.list"; echo --
           awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_whole.txt"; echo --; awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_siblings.txt"; echo --
           excl_paths; layer_script; } | key)"
   LAYER_TAGS+=("${NAME}-stage:${l}-${k}-${ARCH}"); LAYER_CTRS+=("${NAME}-build-${l}-${k}")
 done
+PRE_IN=(gen cms/build.sh cms/HepMCTools config/versions.env scripts/common.sh)
+PRE_IDS="$(for p in "${PRE_IN[@]}"; do git -C "${REPO}" rev-parse --verify "${COMMIT}:${p}"; done)" || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
+[ "$(wc -l <<< "${PRE_IDS}")" = "${#PRE_IN[@]}" ] || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
+KEY_PRE="$( { echo "${k} ${GEN_BIN} ${CMS_WORK_AREA}"; echo "${PRE_IDS}"; prebuilt_script; } | key)"   # k: the last layer's key (base's without layers)
+PRE_TAG="${NAME}-stage:prebuilt-${KEY_PRE}-${ARCH}"
 FINAL_CONFIG="--change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]'"
 cond_id() {   # what names the conditions set: its checksum file and the two files that file does not cover. Nothing is read of a set that is not on a local disk.
   [ "${COND_LOCAL}" = 1 ] || { echo "not on a disk of this node: ${COND}"; return 0; }
   local f; for f in SHA256SUMS atlas/dblookup.xml atlas/setup.sh; do echo "$f"; cat "${COND}/$f" 2>/dev/null || echo "(not there)"; done
 }
-KEY_FINAL="$( { echo "${k} ${COMMIT}"; cond_id; excl_paths; echo "${FINAL_CONFIG}"; final_script; } | key)"
+KEY_FINAL="$( { echo "${KEY_PRE} ${COMMIT}"; cond_id; excl_paths; echo "${FINAL_CONFIG}"; final_script; } | key)"
 FINAL_STAGE="${NAME}-stage:final-${KEY_FINAL}-${ARCH}"
-say "keys: base ${KEY_BASE}, prebuilt ${KEY_PRE}, last layer ${k}, final ${KEY_FINAL} (the image ${FINAL_TAG} of this build is ${FINAL_STAGE})"
+say "keys: base ${KEY_BASE}, last layer ${k}, prebuilt ${KEY_PRE}, final ${KEY_FINAL} (the image ${FINAL_TAG} of this build is ${FINAL_STAGE})"
 if command -v "${PODMAN}" >/dev/null 2>&1; then   # stage images of other lists, conditions or commits: never reused, but they take space
   OLD="$("${PODMAN}" images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | sed 's|^localhost/||' | grep -E "^${NAME}-(base|stage):" | grep -vxF -e "${BASE_TAG}" -e "${PRE_TAG}" -e "${FINAL_STAGE}" $(printf -- '-e %s ' ${LAYER_TAGS[@]+"${LAYER_TAGS[@]}"}) | tr '\n' ' ' || true)"
   [ -z "${OLD}" ] || say "stage images in the store that this build does not use (made from other lists, conditions or commit; remove them with podman rmi when they are not wanted): ${OLD}"
@@ -301,7 +308,8 @@ fi
 # Measured on lxplus988 with a 300 MB toy layer (review of 2026-12-11, S2): while `podman commit` runs, the new layer is held
 # four times: the container's upper directory and the new layer in the store (graph root), and two copies in podman's temporary
 # directory (buildah*/layer, container_images_storage*). After the commit it is held twice, after `podman rm` once.
-# So the space a stage needs beyond what is free now is: the stages this run has made before it + 4 x its own size.
+# So the space a stage needs beyond what is free now is: the stages this run has made before it (in the order base, the
+# layers, prebuilt, final) + 4 x its own size.
 # The largest of these over the stages that this run makes (an existing stage image is in the store already and counts
 # nothing), plus a margin, must be free. That the factor 4 holds for a layer of 12.8 GB is assumed, not measured.
 # Sizes: base 2.0 GB (the rootfs, 1.97 GB; its import is counted twice, the stream and the layer: assumed), prebuilt 0.5 GB
@@ -319,7 +327,7 @@ dev_of() { stat -c %d "$(nearest "$1")" 2>/dev/null || echo unknown; }
 if [ "${COND_LOCAL}" = 1 ]; then
   COND_B=$( { for f in atlas cms inventory SUMMARY.txt SHA256SUMS; do [ ! -e "${COND}/$f" ] || du -sb "${COND}/$f"; done; } | awk '{s += $1} END {printf "%d", s}')
 else COND_B=$((5 * GBYTES / 2)); say "space: the conditions set is not on a disk of this node and is not measured: 2.5 GB taken for it"; fi
-STG=(base prebuilt); SZ=("${BASE_B}" "${PRE_B}"); TG=("${BASE_TAG}" "${PRE_TAG}"); RQ=(base prebuilt); NOSIZE=""; UNKNOWN=""; BOUND=""
+STG=(base); SZ=("${BASE_B}"); TG=("${BASE_TAG}"); RQ=(base); NOSIZE=""; UNKNOWN=""; BOUND=""
 for i in "${!LAYERS[@]}"; do
   u="$(awk -v l="${LAYERS[$i]}" '$1 == "layer" && $NF == "GB" {t = 1; next} $1 == "TOTAL" {t = 0} t && $1 == l && $8 ~ /^[0-9]+$/ {print $8; exit}' "${LISTS}/summary.txt" 2>/dev/null || true)"
   [ "${u:-0}" = 0 ] || UNKNOWN="${UNKNOWN} ${LAYERS[$i]}:${u}"
@@ -329,7 +337,7 @@ for i in "${!LAYERS[@]}"; do
   [ -n "$b" ] || { NOSIZE="${NOSIZE} ${LAYERS[$i]}"; b=0; }
   STG+=("${LAYERS[$i]}"); SZ+=("$b"); TG+=("${LAYER_TAGS[$i]}"); RQ+=(layers)
 done
-STG+=(final); SZ+=("${COND_B}"); TG+=("${FINAL_STAGE}"); RQ+=(final)
+STG+=(prebuilt final); SZ+=("${PRE_B}" "${COND_B}"); TG+=("${PRE_TAG}" "${FINAL_STAGE}"); RQ+=(prebuilt final)
 if [ -n "${NOSIZE}" ]; then
   say "space: summary.txt of the lists has no size (column \"layer GB\") for:${NOSIZE}. The space check cannot be made."
   [ "${DRY}" = 1 ] || ! has_stage layers || { echo "build.sh: ${LISTS}/summary.txt has no size for the layer(s)${NOSIZE}" >&2; exit 2; }
@@ -419,17 +427,7 @@ SRC="${W}/src"
 prepare_src() {
   doit "mkdir -p '${W}' && rm -rf '${SRC}' && git -C '${REPO}' archive --format=tar --prefix=src/ ${COMMIT} | tar xf - -C '${W}'"
 }
-if has_stage prebuilt; then
-  say "stage prebuilt: gen_hepmc (${GEN_BIN}) and the CMSSW work area with HepMCTools (${CMS_WORK_AREA}), built in a container of ${BASE_TAG} -> ${PRE_TAG}"
-  if tag_exists "${PRE_TAG}"; then say "skip: ${PRE_TAG} exists"
-  else
-    prepare_src; emit_script prebuilt.sh prebuilt_script
-    stage_container "${NAME}-build-prebuilt-${KEY_PRE}" "${PRE_TAG}" "--message 'prebuilt gen_hepmc and CMSSW work area'" \
-      "${RUNOPTS} -v ${CVMFS}:/cvmfs:ro,rslave -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${BASE_TAG} bash /scripts/prebuilt.sh"
-  fi
-fi
-
-PREV="${PRE_TAG}"
+PREV="${BASE_TAG}"
 if has_stage layers; then
   emit_script layer.sh layer_script; emit_script repos.sh repos_script
   REPOS_SEEN=0
@@ -445,8 +443,19 @@ if has_stage layers; then
     PREV="${t}"
   done
 else
-  [ ${#LAYERS[@]} -gt 0 ] && PREV="${LAYER_TAGS[${#LAYERS[@]}-1]}"
+  [ ${#LAYERS[@]} -eq 0 ] || PREV="${LAYER_TAGS[${#LAYERS[@]}-1]}"
 fi
+
+if has_stage prebuilt; then
+  say "stage prebuilt: gen_hepmc (${GEN_BIN}) and the CMSSW work area with HepMCTools (${CMS_WORK_AREA}), built in a container of ${PREV} -> ${PRE_TAG}"
+  if tag_exists "${PRE_TAG}"; then say "skip: ${PRE_TAG} exists"
+  else
+    prepare_src; emit_script prebuilt.sh prebuilt_script
+    stage_container "${NAME}-build-prebuilt-${KEY_PRE}" "${PRE_TAG}" "--message 'prebuilt gen_hepmc and CMSSW work area'" \
+      "${RUNOPTS} -v ${CVMFS}:/cvmfs:ro,rslave -v '${SRC}:/src' -v '${SCR}:/scripts:ro' -e MULTIDET_NATIVE=1 -e GEN_BIN=${GEN_BIN} -e CMS_WORK_AREA=${CMS_WORK_AREA} ${PREV} bash /scripts/prebuilt.sh"
+  fi
+fi
+PREV="${PRE_TAG}"
 
 if has_stage final; then
   say "stage final: conditions from ${COND} and the repository tarball of ${C7} -> ${FINAL_STAGE}, which gets the name ${FINAL_TAG}"

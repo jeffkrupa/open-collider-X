@@ -750,7 +750,7 @@ class BuildSh(unittest.TestCase):
             r = self.dry(T, "-o", f"{T}/out.tar.zst")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             runs = [c for c in self.commands(r) if " run " in c]
-            self.assertGreaterEqual(len(runs), 4, r.stdout)          # prebuilt, two layers, final
+            self.assertGreaterEqual(len(runs), 4, r.stdout)          # two layers, prebuilt, final
             for c in runs:
                 self.assertIn(" --security-opt label=disable ", c)
                 self.assertIn(" --network none ", c)
@@ -767,7 +767,7 @@ class BuildSh(unittest.TestCase):
             self.assertIn("# repositories named in the lists: a.test b.test\n", r.stdout)
             cmds = self.commands(r)
             binds = [w for c in cmds for w in c.split() if w.startswith(f"{T}/cvmfs:")]
-            self.assertEqual(len(binds), 4, cmds)                      # prebuilt, the check before the layers, two layers
+            self.assertEqual(len(binds), 4, cmds)                      # the check before the layers, two layers, prebuilt
             self.assertEqual({b.split(":", 2)[2] for b in binds}, {"ro,rslave"})
             runs = [c for c in cmds if " run " in c]
             first_layer = min(i for i, c in enumerate(runs) if "/scripts/layer.sh" in c)
@@ -818,21 +818,36 @@ class BuildSh(unittest.TestCase):
     def changed(self, a, b):
         return {k for k in a if a[k] != b[k]}
 
+    def test_stage_order(self):
+        """(review-flip F14) the stages are made in the order base, the layers, prebuilt, final, each in a container of the
+        image below: the layers on base, prebuilt on the last layer, final on prebuilt"""
+        with tempfile.TemporaryDirectory() as T:
+            self.inputs(T)
+            r = self.dry(T); n = self.names(r)
+            self.assertEqual([l.split(":")[0][len("# stage "):] for l in r.stdout.splitlines() if l.startswith("# stage ")],
+                             ["base", "layers", "layers", "prebuilt", "final"], r.stdout)
+            runs = [c for c in self.commands(r) if " run --name " in c]
+            self.assertEqual([c.split()[-4] if "/scripts/layer.sh" in c else c.split()[-3] for c in runs],
+                             [n["base"], n["l1"], n["l2"], n["prebuilt"]], runs)          # the image each stage starts from
+            self.assertEqual([c.split()[-1] for c in runs], ["l1", "l2", "/scripts/prebuilt.sh", "/scripts/final.sh"])
+
     def test_stage_names_follow_their_inputs(self):
         """(review S6) A stage is skipped when its image exists, so its name must change when the stage would come out
-        different: other lists, another conditions set, another commit. A change renames its stage and every stage above."""
+        different: other lists, another conditions set, another commit. A change renames its stage and every stage above.
+        (review-flip F14) prebuilt lies above the layers: a change of the lists renames it, a change of the repository renames
+        prebuilt and final only."""
         with tempfile.TemporaryDirectory() as T:
             lists, cond = self.inputs(T)
             a = self.names(self.dry(T))
             self.assertEqual(self.names(self.dry(T)), a)                                        # same inputs, same names
             wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n/cvmfs/b.test/one-more\n"); b = self.names(self.dry(T))
-            self.assertEqual(self.changed(a, b), {"l2", "final"})
+            self.assertEqual(self.changed(a, b), {"l2", "prebuilt", "final"})
             wr(f"{lists}/dirs_whole.txt", "# layer\tdir\nl1\t/cvmfs/a.test/whole\ttoy\nl1\t/cvmfs/a.test/whole2\ttoy\n"); c = self.names(self.dry(T))
-            self.assertEqual(self.changed(b, c), {"l1", "l2", "final"})
+            self.assertEqual(self.changed(b, c), {"l1", "l2", "prebuilt", "final"})
             wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\nl2\t/cvmfs/b.test/sib\ttoy\n"); d = self.names(self.dry(T))
-            self.assertEqual(self.changed(c, d), {"l2", "final"})
+            self.assertEqual(self.changed(c, d), {"l2", "prebuilt", "final"})
             wr(f"{lists}/excludes.txt", "# left out\n/cvmfs/left-out.test\n/cvmfs/a.test/whole/not-this\n"); e = self.names(self.dry(T))
-            self.assertEqual(self.changed(d, e), {"l1", "l2", "final"})
+            self.assertEqual(self.changed(d, e), {"l1", "l2", "prebuilt", "final"})
             wr(f"{cond}/SHA256SUMS", "1111  cms/gt.db\n"); f = self.names(self.dry(T))        # another conditions set
             self.assertEqual(self.changed(e, f), {"final"})
             wr(f"{cond}/atlas/dblookup.xml", "<servicelist><other/></servicelist>\n"); g = self.names(self.dry(T))   # not in SHA256SUMS
@@ -842,17 +857,19 @@ class BuildSh(unittest.TestCase):
                 r = self.dry(T, "-C", "HEAD~1")
                 self.assertIn("final", self.changed(g, self.names(r)))
                 self.assertNotEqual(r.stdout.split("gets the name ")[1].split()[0], self.dry(T).stdout.split("gets the name ")[1].split()[0])
-            # the commit that last changed what the prebuilt stage is built from, against its parent: prebuilt and all above
+            # the commit that last changed what the prebuilt stage is built from, against its parent: prebuilt and final, and
+            # no layer unless the base changed (config/versions.env names the rootfs)
             pre = ["gen", "cms/build.sh", "cms/HepMCTools", "config/versions.env", "scripts/common.sh"]
             x = git("log", "-1", "--format=%H", "--", *pre).stdout.strip()
             if x and all(git("rev-parse", "--verify", f"{x}~1:{p}").returncode == 0 for p in pre):
                 m, n = self.names(self.dry(T, "-C", x)), self.names(self.dry(T, "-C", f"{x}~1"))
-                self.assertLessEqual({"prebuilt", "l1", "l2", "final"}, self.changed(m, n))
+                self.assertLessEqual({"prebuilt", "final"}, self.changed(m, n))
+                if "base" not in self.changed(m, n): self.assertEqual(self.changed(m, n), {"prebuilt", "final"})
 
     def test_a_stage_of_other_inputs_is_not_reused(self):
-        """(review S6) a build, then one more entry in the list of the second layer, then the build again: base, prebuilt and
-        the first layer are skipped, the second layer and the final stage are made again, and the name of the result moves to
-        the new image. An archive of the first build is neither taken for the second nor overwritten."""
+        """(review S6) a build, then one more entry in the list of the second layer, then the build again: base and the first
+        layer are skipped, the second layer, prebuilt (above the layers) and the final stage are made again, and the name of
+        the result moves to the new image. An archive of the first build is neither taken for the second nor overwritten."""
         with tempfile.TemporaryDirectory() as T:
             lists, cond = self.inputs(T)
             out = f"{T}/out.tar.zst"
@@ -875,9 +892,9 @@ class BuildSh(unittest.TestCase):
             self.assertEqual(r.returncode, 5, r.stdout + r.stderr)                             # the archive is of the first build
             self.assertIn("is NOT of this build", r.stdout)
             b = self.names(r)
-            for k in ("base", "prebuilt", "l1"): self.assertIn(f"# skip: {b[k]} exists", r.stdout)
+            for k in ("base", "l1"): self.assertIn(f"# skip: {b[k]} exists", r.stdout)
             calls = self.podman_calls(T)[n0:]
-            self.assertEqual([c.split()[-1] for c in calls if c.startswith("commit ")], [b["l2"], b["final"]])
+            self.assertEqual([c.split()[-1] for c in calls if c.startswith("commit ")], [b["l2"], b["prebuilt"], b["final"]])
             self.assertEqual(len([c for c in calls if c.startswith("run ") and "/scripts/layer.sh" in c]), 1)
             self.assertIn(f"tag {b['final']} {final}", calls)                                    # the name of the result follows
             self.assertIn("stage images in the store that this build does not use", r.stdout)
@@ -895,28 +912,35 @@ class BuildSh(unittest.TestCase):
             lists, cond = self.inputs(T, gb=(3.0, 5.0))
             space = lambda r: [l for l in r.stdout.splitlines() if l.startswith("# space: ")]
             r = self.dry(T); s = space(r)
-            # base 2 x 2.0; prebuilt 2.0 + 4 x 0.5; l1 2.5 + 4 x 3; l2 5.5 + 4 x 5; final 10.5 + 4 x (a few bytes)
+            # (review-flip F14: in the order of the stages) base 2 x 2.0; l1 2.0 + 4 x 3; l2 5.0 + 4 x 5; prebuilt 10.0 + 4 x 0.5;
+            # final 10.5 + 4 x (a few bytes)
+            self.assertEqual([l.split(":")[1].strip() for l in s if " GB; while it is made, " in l], ["base", "l1", "l2", "prebuilt", "final"], s)
             self.assertIn("# space: base: 2.0 GB; while it is made, 4.0 GB more than now in the store", s)
-            self.assertIn("# space: l1: 3.0 GB; while it is made, 14.5 GB more than now in the store", s)
-            self.assertIn("# space: l2: 5.0 GB; while it is made, 25.5 GB more than now in the store", s)
+            self.assertIn("# space: l1: 3.0 GB; while it is made, 14.0 GB more than now in the store", s)
+            self.assertIn("# space: l2: 5.0 GB; while it is made, 25.0 GB more than now in the store", s)
+            self.assertIn("# space: prebuilt: 0.5 GB; while it is made, 12.0 GB more than now in the store", s)
             self.assertIn("# space: final: 0.0 GB; while it is made, 10.5 GB more than now in the store", s)
-            self.assertEqual(len([l for l in s if l.startswith("# space: NEEDED 33.5 GB = peak 25.5 GB at l2 ")]), 1, s)
+            self.assertEqual(len([l for l in s if l.startswith("# space: NEEDED 33.0 GB = peak 25.0 GB at l2 ")]), 1, s)
             self.assertIn(f"the podman store {T}/store and podman's temporary directory {T}/store are on one device", s[-2])
             # the archive on the same device: all that was made + half of it = 10.5 + 5.25, below the peak of l2
             r = self.dry(T, "-o", f"{T}/out.tar.zst"); s = space(r)
             self.assertTrue([l for l in s if l.startswith("# space: save: the archive, about 5.3 GB, on the device of the store: 15.8 GB more")], s)
-            self.assertTrue([l for l in s if l.startswith("# space: NEEDED 33.5 GB = peak 25.5 GB at l2 ")], s)
-            # base, prebuilt and the first layer exist: the second layer needs 4 x 5
-            n = self.names(r); wr(f"{T}/images", "".join(n[k] + "\n" for k in ("base", "prebuilt", "l1")))
+            self.assertTrue([l for l in s if l.startswith("# space: NEEDED 33.0 GB = peak 25.0 GB at l2 ")], s)
+            # base and the first layer exist: the second layer needs 4 x 5
+            n = self.names(r); wr(f"{T}/images", "".join(n[k] + "\n" for k in ("base", "l1")))
             s = space(self.dry(T))
             self.assertIn("# space: l1: its image exists, nothing more needed", s)
             self.assertTrue([l for l in s if l.startswith("# space: NEEDED 28.0 GB = peak 20.0 GB at l2 ")], s)
+            # every layer exists (a change of the repository): prebuilt 4 x 0.5, final 0.5 + 4 x (a few bytes)
+            wr(f"{T}/images", "".join(n[k] + "\n" for k in ("base", "l1", "l2")))
+            s = space(self.dry(T))
+            self.assertTrue([l for l in s if l.startswith("# space: NEEDED 10.0 GB = peak 2.0 GB at prebuilt ")], s)
             wr(f"{T}/images", "")
             # the temporary directory on another device: two of the four copies are there
             if os.path.isdir("/dev/shm") and os.stat("/dev/shm").st_dev != os.stat(T).st_dev:
                 s = space(self.dry(T, env={"SHIM_TMPD": "/dev/shm"}))
-                self.assertIn("# space: l2: 5.0 GB; while it is made, 15.5 GB more than now in the store and 10.0 GB in the temporary directory", s)
-                self.assertTrue([l for l in s if l.startswith(f"# space: NEEDED 23.5 GB in the podman store {T}/store (peak 15.5 GB at l2") and
+                self.assertIn("# space: l2: 5.0 GB; while it is made, 15.0 GB more than now in the store and 10.0 GB in the temporary directory", s)
+                self.assertTrue([l for l in s if l.startswith(f"# space: NEEDED 23.0 GB in the podman store {T}/store (peak 15.0 GB at l2") and
                                  "and 18.0 GB in podman's temporary directory /dev/shm" in l], s)
             # a layer for which the disk is too small: the dry run says so, a real run stops before the import
             lists, cond = None, None
@@ -924,7 +948,7 @@ class BuildSh(unittest.TestCase):
             self.inputs(T, gb=(3.0, 999999.0))
             r = self.dry(T)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("# NOT ENOUGH SPACE: 4000009.5 GB needed", r.stdout)                # 5.5 + 4 x 999999 + 8
+            self.assertIn("# NOT ENOUGH SPACE: 4000009.0 GB needed", r.stdout)                # 5.0 + 4 x 999999 + 8
             self.assertIn("(dry run: a real run would stop here)", r.stdout)
             r = self.build(T, space=False)
             self.assertEqual(r.returncode, 3, r.stdout + r.stderr)

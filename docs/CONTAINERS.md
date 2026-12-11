@@ -324,7 +324,17 @@ loads as `docker.io/library/multidet-run3:<tag>`, which `podman run multidet-run
 | `tests/test_selfcontained.py` | Tests of the above on fake trees and with a podman that runs nothing |
 
 Building (x86_64): `build.sh --dry-run -l <lists> -c <conditions set>` prints every command and the free space the
-build needs (lines `space:`; about 65 GB for the present lists, 70 GB with the archive on the same disk). The lists,
-the conditions set and the work directory must be on a disk of the build node. Stage images are named after what
-they were made from, so a build after a change of the lists, the conditions or the commit does not reuse an old
-stage, and a build that stopped is continued by running the same command again.
+build needs (lines `space:`; 72.1 GB for the lists `ocx-build/lists_x86_64_v2` in the dry run of 2026-12-11 on
+lxplus988, also with the archive on the same disk). The lists, the conditions set and the work directory must be on a
+disk of the build node. Stage images are named after what they were made from, so a build after a change of the lists,
+the conditions or the commit does not reuse an old stage, and a build that stopped is continued by running the same
+command again.
+
+The stages, in this order, each made in a container of the image before: `base` (the pinned rootfs), one per layer of
+the lists (copied from CVMFS: 36.0 GB of the 38.5 GB), `prebuilt` (`gen_hepmc` and the CMSSW work area, built from files
+of the repository), `final` (the conditions set, the repository tarball, the entry point). A commit that changes what
+`prebuilt` is built from (`gen/`, `cms/build.sh`, `cms/HepMCTools/`, `config/versions.env`, `scripts/common.sh`, the last
+of which every pileup change touches) makes `prebuilt` and `final` again; any other commit `final` only; neither copies
+anything from CVMFS again (unless `config/versions.env` pins another rootfs: then every stage). A change of the lists makes the layers again from the first changed one up, then `prebuilt`
+and `final`. The layers and `prebuilt` write disjoint paths (`/cvmfs`; `/opt/multidet`), so the order does not change
+what the image holds (`build.sh` header, "Order").
