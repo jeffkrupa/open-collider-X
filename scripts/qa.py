@@ -77,9 +77,10 @@ loop is a sum over the sub-jobs' logs, and a missing log would shorten it unnoti
 replayed (run_all.sh GEN_INPUT_DIR, "generator not run" in gen.log) has no generator step: its gen.* timing is null, not a failure.
 Pileup (only for an experiment whose chain ran with MULTIDET_PILEUP=1; a job without pileup has none of these):
   checks pileup_record_atlas, pileup_record_cms (the record is there and holds exactly the events of the final file),
-  pileup_mu_atlas (sampled mu = the job number's slice of the MC23e profile, exactly), pileup_mu_cms (sampled true mu is a sample of
-  the scenario table pileup/cms_pileup_scenario.json: cms_mu_test), pileup_mu_plots; plots qa/pileup_mu_atlas.png, qa/pileup_mu_cms.png
-  (sampled mu against the target) and qa/pileup_vertices_vs_mu.png.
+  pileup_mu_atlas (sampled mu is a sample of the whole MC23e profile: atlas_mu_test; and equals the draw of the job's seed, which
+  the record holds), pileup_mu_cms (sampled true mu is a sample of the scenario table pileup/cms_pileup_scenario.json: cms_mu_test),
+  pileup_mu_plots; plots qa/pileup_mu_atlas.png, qa/pileup_mu_cms.png (sampled mu against the target) and qa/pileup_vertices_vs_mu.png.
+  Both mu tests pass with |mean - target| < 5 sd of the mean, Kolmogorov-Smirnov p > 1e-6 and no impossible value.
 """
 import sys, os, re, json, glob, argparse, platform, socket, subprocess, datetime
 import numpy as np, uproot, awkward as ak
@@ -396,20 +397,34 @@ def plots(out, qa_, qc, timing, mach):
 
 
 def plot_pileup_mu_atlas(run, out):
-    """ATLAS pileup (atlas/run_atlas.sh with MULTIDET_PILEUP=1): the mu sampled for each event against the slice of the campaign
-    profile that the release assigns to this job number, and the whole profile scaled to the job's number of events. All three
-    come from atlas/pileup_record.root (atlas/pileup_record.py); skipped when that file is not there. Returns the file or None."""
+    """ATLAS pileup (atlas/run_atlas.sh with MULTIDET_PILEUP=1): the mu of each event against the whole campaign profile scaled
+    to the job's number of events. The chain draws the mu of every event at random from the profile (record: random_mu = 1):
+    then in bins of 5 with statistical errors, and the title gives the result of atlas_mu_test. A record of the release's
+    default, slices of the profile by job number (random_mu = 0, or a record written before the draw existed): in bins of 1,
+    with the slice this job number must have. Everything comes from atlas/pileup_record.root (atlas/pileup_record.py);
+    skipped when that file is not there. Returns the file or None."""
     rec = f"{run}/atlas/pileup_record.root"
     if not os.path.isfile(rec): return None
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-    f = uproot.open(rec); mu = ak.to_numpy(f["pileup/mu"].array()); j = f["job"].arrays()
+    f = uproot.open(rec); mu = ak.to_numpy(f["pileup/mu"].array()).astype(float); j = f["job"].arrays()
     exp, pmu, pev = (np.asarray(ak.to_numpy(j[k][0]), float) for k in ("expected_mu", "profile_mu", "profile_events"))
-    b = np.arange(0, max(101.0, mu.max() + 2 if len(mu) else 0)); c = 0.5 * (b[1:] + b[:-1]); fig, ax = plt.subplots(figsize=(7, 4.5))
-    if len(pmu): ax.hist(pmu, bins=b, weights=pev * len(mu) / pev.sum(), color="0.8", label=f"campaign profile x {len(mu)}/{int(pev.sum())} (mean {np.average(pmu, weights=pev):.1f})")
-    if len(exp): ax.hist(exp, bins=b, histtype="step", color="#1f77b4", lw=1.5, label=f"this job's slice (mean {exp.mean():.1f})")
-    h = np.histogram(mu, bins=b)[0]; ax.plot(c[h > 0], h[h > 0], "k.", label=f"sampled, {len(mu)} events (mean {mu.mean():.1f})")
-    ax.set_xlabel("mu (averageInteractionsPerCrossing)"); ax.set_ylabel("events per unit of mu"); ax.legend(fontsize=8)
-    ax.set_title(f"ATLAS pileup: seed {int(j['seed'][0])}, checks events/mu/pool = {int(j['check_events'][0])}/{int(j['check_mu'][0])}/{int(j['check_pool'][0])}", fontsize=9)
+    rnd = int(j["random_mu"][0]) if "random_mu" in j.fields else 0; w = 5 if rnd else 1; n = len(mu)
+    b = np.arange(0, max(101.0, mu.max() + 2 if n else 0) + w - 1, w); c = 0.5 * (b[1:] + b[:-1]); fig, ax = plt.subplots(figsize=(7, 4.5))
+    title = f"ATLAS pileup: seed {int(j['seed'][0])}, record checks events/mu/pool = {int(j['check_events'][0])}/{int(j['check_mu'][0])}/{int(j['check_pool'][0])}"
+    if len(pmu) and pev.sum() > 0:
+        pm = np.average(pmu, weights=pev); ps = np.sqrt(np.average((pmu - pm) ** 2, weights=pev))
+        ax.hist(pmu, bins=b, weights=pev * n / pev.sum(), color="0.8", label=f"campaign profile x {n}/{int(pev.sum())} (mean {pm:.1f}, sd {ps:.1f})")
+    h = np.histogram(mu, bins=b)[0]
+    if rnd:
+        ax.errorbar(c[h > 0], h[h > 0], yerr=np.sqrt(h[h > 0]), fmt="k.", label=f"sampled, {n} events: mean {mu.mean() if n else 0:.1f} +- {(mu.std(ddof=1) / np.sqrt(n) if n > 1 else 0):.1f}, sd {(mu.std(ddof=1) if n > 1 else 0):.1f}")
+        res = atlas_mu_test(mu, pmu, pev)
+        if res["z"] is not None: title += f"\nmean - profile = {res['z']:+.1f} sd of the mean; Kolmogorov-Smirnov p = {res['ks_p']:.2g}; {res['outside']} values off the profile"
+    else:
+        if len(exp): ax.hist(exp, bins=b, histtype="step", color="#1f77b4", lw=1.5, label=f"the slice of this job number (mean {exp.mean():.1f})")
+        ax.plot(c[h > 0], h[h > 0], "k.", label=f"sampled, {n} events (mean {mu.mean() if n else 0:.1f})")
+    ax.set_xlabel("mu (averageInteractionsPerCrossing)"); ax.set_ylabel("events / 5" if rnd else "events per unit of mu"); ax.legend(fontsize=8)
+    if rnd: ax.set_ylim(0, 1.25 * max(ax.get_ylim()[1], 1))
+    ax.set_title(title, fontsize=8 if rnd else 9)
     fig.tight_layout(); o = f"{out}/qa/pileup_mu_atlas.png"; fig.savefig(o, dpi=110); plt.close(fig); return o
 
 
@@ -425,7 +440,7 @@ def plot_pileup(out, mu_a, npv_a, mu_c, npv_c):
     for n, m, v, c in sets:
         b = np.linspace(0, m.max() + 1, 21); i = np.digitize(m, b)
         x = [m[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]; y = [v[i == j].mean() for j in range(1, len(b)) if (i == j).sum() > 2]
-        ax.plot(x, y, "o", color=c, label=n)   # points only: the mu values of one ATLAS job can leave a wide gap (the two ends of the profile)
+        ax.plot(x, y, "o", color=c, label=n)   # points only: bins of mu with fewer than 3 events are left out, a line would cross the gaps
     ax.set_xlabel("true mu (mean interactions per crossing)"); ax.set_ylabel("reconstructed primary vertices (mean per bin of mu)"); ax.legend(); fig.tight_layout()
     f = f"{out}/qa/pileup_vertices_vs_mu.png"; fig.savefig(f, dpi=110); plt.close(fig)
     return f
@@ -461,24 +476,68 @@ def cms_mu_test(mu, table):
     mean) / (expected sd / sqrt(n)), ks_d and ks_p (Kolmogorov-Smirnov distance to the table's distribution and its asymptotic
     probability), outside (values in a bin of probability 0, or off the table) and ok = outside == 0 and |z| < 5 and ks_p > 1e-6.
     The thresholds are far out on purpose: every job runs this, a correct one must fail with probability below 1e-5, and a job
-    is small (200 events fix the mean to 0.7). It catches another scenario, a constant or zero mu and values the table cannot
+    is small (200 events fix the mean to 0.7). Measured with toy jobs drawn from the table (2026-12-11, 2,000,000 jobs for
+    each number of events): a correct job of 200 events fails with probability 1e-6 (2 jobs; below 3.2e-6 at 95% confidence),
+    one of 4 to 50 events with 3e-6 to 5e-6. A 200-event job whose table has its mean moved by 3.3 fails in half of the cases,
+    by 4.5 in 95%, by 2 in 2 to 3%. It catches another scenario, a constant or zero mu and values the table cannot
     give; it does not show that the profile of a whole production is right (add the jobs up for that)."""
     p = np.asarray(table["probValue"], float); p = p / p.sum(); lo = np.arange(len(p)); m0 = float(np.sum(p * (lo + 0.5))); s0 = float(np.sqrt(np.sum(p * ((lo + 0.5) ** 2 + 1 / 12)) - m0 ** 2))
     x = np.sort(np.asarray(mu, float)); n = len(x)
     if n == 0: return dict(n=0, mean=None, sd=None, expected_mean=m0, expected_sd=s0, z=None, ks_d=None, ks_p=None, outside=0, ok=False)
     i = np.clip(np.floor(x).astype(int), 0, len(p) - 1); off = (x < 0) | (x >= len(p)); c = np.concatenate([[0.0], np.cumsum(p)])
     F = np.where(x < 0, 0.0, np.where(x >= len(p), 1.0, c[i] + p[i] * (x - i)))
-    d = float(max(np.max(np.arange(1, n + 1) / n - F), np.max(F - np.arange(n) / n))); lam = (np.sqrt(n) + 0.12 + 0.11 / np.sqrt(n)) * d
-    ks_p = 1.0 if lam < 0.4 else float(min(1.0, max(0.0, 2 * sum((-1) ** (k - 1) * np.exp(-2 * k * k * lam * lam) for k in range(1, 101)))))
+    d = float(max(np.max(np.arange(1, n + 1) / n - F), np.max(F - np.arange(n) / n))); ks_p = ks_prob(d, n)
     z = float((x.mean() - m0) / (s0 / np.sqrt(n))); outside = int(np.sum(off | (p[i] == 0)))
     return dict(n=n, mean=float(x.mean()), sd=float(x.std(ddof=1)) if n > 1 else None, expected_mean=m0, expected_sd=s0, z=z, ks_d=d, ks_p=ks_p, outside=outside,
                 ok=bool(outside == 0 and abs(z) < 5 and ks_p > 1e-6))
 
 
+def ks_prob(d, n):
+    """asymptotic probability of a Kolmogorov-Smirnov distance of d or more between n values and the distribution they were drawn from"""
+    lam = (np.sqrt(n) + 0.12 + 0.11 / np.sqrt(n)) * d
+    return 1.0 if lam < 0.4 else float(min(1.0, max(0.0, 2 * sum((-1) ** (k - 1) * np.exp(-2 * k * k * lam * lam) for k in range(1, 101)))))
+
+
+def atlas_mu_test(mu, pmu, pev):
+    """Is a set of ATLAS mu values (averageInteractionsPerCrossing, one per event) a sample of the campaign profile? The profile
+    is a list of rows (mu, number of events), pmu and pev, as atlas/pileup_record.root holds it (MC23e: mu 0.5 to 98.5, mean
+    54.07, sd 15.15). With the chain's random draw (atlas/python/MultiDetPileup.random_mu) every event gets one row, with the
+    rows' numbers of events as weights. Returns the same fields as cms_mu_test, with the same thresholds: n, mean, sd,
+    expected_mean, expected_sd, z = (mean - expected mean) / (expected sd / sqrt(n)), ks_d, ks_p, outside (values that no row
+    with events has, within 1e-3) and ok = outside == 0 and |z| < 5 and ks_p > 1e-6.
+    Both distributions live on the profile's values, so ks_d is the largest difference of the two cumulative fractions at
+    those values; for such a distribution the asymptotic ks_p is larger than the true probability (the check is the more
+    lenient for it). The events of a job are not quite independent draws of the whole profile: each of the four beam-spot
+    sub-jobs draws its share of the events (22, 22, 22, 34%) from its own rows. That makes the mean of a job a little narrower
+    than assumed here (sd 1.03 instead of 1.07 for 200 events), and for fewer than 50 events, where the shares are rounded,
+    it moves the expected mean by up to 0.30 sd of the mean (7 events): far inside the thresholds.
+    Measured with toy jobs drawn as the chain draws them (2026-12-11, 2,000,000 jobs for each number of events): a correct
+    job of 200 events fails with probability 5e-7 (1 job; below 2.4e-6 at 95% confidence), one of 4 or 8 events with 3e-6
+    (the mean of a few values has longer tails), and none of the release's own draws for 5000 seeds failed. A 200-event job
+    whose profile has its mean moved by 5.4 fails in half of the cases, by 7.3 in 95%, by 3 in 1.3%: a single job sees only
+    a gross error. It catches another profile, a constant mu, values the profile does not hold and the release's slices by
+    job number (32 of 40 job numbers tried); it does not show that the profile of a whole production is right (add the
+    jobs up for that: 100 jobs fix the mean to 0.1).
+    NOT for a job of the release's default slices (record: random_mu = 0): its mu values are not a random sample."""
+    pmu, pev = np.asarray(pmu, float), np.asarray(pev, float); x = np.sort(np.asarray(mu, float)); n = len(x)
+    none = dict(n=n, mean=None, sd=None, expected_mean=None, expected_sd=None, z=None, ks_d=None, ks_p=None, outside=0, ok=False)
+    if len(pmu) == 0 or len(pmu) != len(pev) or not (pev > 0).any(): return none
+    v, inv = np.unique(np.round(pmu[pev > 0], 3), return_inverse=True); w = np.bincount(inv, weights=pev[pev > 0]); w = w / w.sum()
+    m0 = float(np.sum(w * v)); s0 = float(np.sqrt(max(np.sum(w * v * v) - m0 ** 2, 0.0)))
+    if n == 0: return dict(none, expected_mean=m0, expected_sd=s0)
+    i = np.clip(np.searchsorted(v, x - 1e-3), 0, len(v) - 1); outside = int(np.sum(np.abs(v[i] - x) > 1e-3))
+    d = float(np.max(np.abs(np.searchsorted(x, v + 1e-3, side="right") / n - np.cumsum(w)))); ks_p = ks_prob(d, n)
+    z = float((x.mean() - m0) / (s0 / np.sqrt(n))) if s0 > 0 else (0.0 if abs(x.mean() - m0) < 1e-3 else None)
+    return dict(n=n, mean=float(x.mean()), sd=float(x.std(ddof=1)) if n > 1 else None, expected_mean=m0, expected_sd=s0, z=z, ks_d=d, ks_p=ks_p, outside=outside,
+                ok=bool(outside == 0 and z is not None and abs(z) < 5 and ks_p > 1e-6))
+
+
 def pileup_checks(run, exps, tr, check):
     """The checks of a job with pileup; none is made for an experiment whose chain ran without it. Returns cms_mu_test()'s result or None.
     pileup_record_atlas, pileup_record_cms: the record is there, readable, and holds exactly the events of the final file
-    pileup_mu_atlas: the sampled mu values are the slice of the MC23e profile that the release gives this job number (the record holds both)
+    pileup_mu_atlas: the sampled mu is compatible with the whole MC23e profile (atlas_mu_test; the record holds the profile), equals the
+                     draw the record computed for this seed, and DAOD_PHYSLITE holds the same values (a record of the release's slices by
+                     job number, random_mu = 0: equal to the slice, no profile test)
     pileup_mu_cms: the sampled true mu is compatible with the scenario table (cms_mu_test)"""
     res = None
     if "atlas" in exps and pileup_on(run, "atlas"):
@@ -492,15 +551,20 @@ def pileup_checks(run, exps, tr, check):
                    "pool_events": int(j["pool_events"][0]), "events_digitised_in_another_beamspot_interval_than_simulated": int(j["n_other_beamspot"][0])}
             ok = same and all(v == 1 for v in flags.values())
             mu = np.asarray(p["mu"], float); exp = np.sort(np.asarray(ak.to_numpy(j["expected_mu"][0]), float))
-            dsl = float(np.max(np.abs(np.sort(mu) - exp))) if len(mu) == len(exp) and len(mu) else None; dda = None
+            rnd = int(j["random_mu"][0]) if "random_mu" in j.fields else 0   # 0 also for a record written before the random draw existed
+            dex = float(np.max(np.abs(np.sort(mu) - exp))) if len(mu) == len(exp) and len(mu) else None; dda = None
             if same and has(d, A["mu"]): dda = float(np.max(np.abs(np.asarray(p["mu_actual"], float)[np.argsort(ev)] - np.asarray(ak.to_numpy(get(d, A["mu"])), float)[np.argsort(dev)]))) if len(ev) else 0.0
-            mval = {"events": len(mu), "mean": float(mu.mean()) if len(mu) else None, "min": float(mu.min()) if len(mu) else None, "max": float(mu.max()) if len(mu) else None,
-                    "slice_events": len(exp), "slice_mean": float(exp.mean()) if len(exp) else None, "max_abs_diff_sorted_mu_vs_slice": dsl, "max_abs_diff_record_vs_DAOD_PHYSLITE": dda}
-            mok = dsl is not None and dsl < 1e-3 and dda is not None and dda < 1e-3
+            mval = {"events": len(mu), "mean": float(mu.mean()) if len(mu) else None, "min": float(mu.min()) if len(mu) else None, "max": float(mu.max()) if len(mu) else None, "random_mu": rnd,
+                    "expected_events": len(exp), "expected_mean": float(exp.mean()) if len(exp) else None, "max_abs_diff_sorted_mu_vs_expected": dex, "max_abs_diff_record_vs_DAOD_PHYSLITE": dda}
+            mok = dex is not None and dex < 1e-3 and dda is not None and dda < 1e-3
+            if rnd: mval["profile_test"] = pt = atlas_mu_test(mu, ak.to_numpy(j["profile_mu"][0]), ak.to_numpy(j["profile_events"][0])); mok = mok and pt["ok"]
+            else: mval["profile_test"] = "not made: the mu values of this job are the job number's slice of the profile (the release's default), not a random sample"
         except Exception as e: val = f"{rel}: " + (f"cannot read: {str(e).strip().splitlines()[0][:160]}" if os.path.isfile(f"{run}/{rel}") else "file missing")
-        check("pileup_record_atlas", ok, val, f"{rel} holds exactly the events of DAOD_PHYSLITE, and its own checks (events, mu slice, pool sequence: atlas/pileup_record.py) are 1 = passed")
-        check("pileup_mu_atlas", mok, mval, "the sampled mu values, sorted, equal the slice of the campaign profile that the release assigns to this job number (both in the record), and DAOD_PHYSLITE "
-              "actualInteractionsPerCrossing equals the record event by event; differences below 1e-3")
+        check("pileup_record_atlas", ok, val, f"{rel} holds exactly the events of DAOD_PHYSLITE, and its own checks (events, mu, pool sequence: atlas/pileup_record.py) are 1 = passed")
+        check("pileup_mu_atlas", mok, mval, "the sampled mu is a sample of the whole campaign profile (MC23e, in the record; atlas_mu_test): no value the profile does not hold, mean within 5 sd of "
+              "the mean (profile sd / sqrt(events)), Kolmogorov-Smirnov probability above 1e-6; a correct job fails with probability below 1e-5. Also: the mu values, sorted, equal the ones "
+              "the record computed for this seed (expected_mu: the random draw), and DAOD_PHYSLITE actualInteractionsPerCrossing equals the record event by event; differences below 1e-3. "
+              "For a job of the release's slices by job number (record: random_mu = 0) the profile test is not made and expected_mu is the slice")
     if "cms" in exps and pileup_on(run, "cms"):
         rel = PILEUP["cms"][0]; n = tr.get("cms"); ok = False
         nev = ak.to_numpy(get(n, C["event"])).astype(np.int64) if n is not None and has(n, C["event"]) else None
