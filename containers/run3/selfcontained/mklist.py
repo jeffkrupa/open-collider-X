@@ -42,10 +42,13 @@ Output in OUTDIR (default /tmp/$USER/ocx-lists/out), all paths absolute /cvmfs/.
   unresolved.txt       relative paths without a known directory, by program (empty with traces of the current trace.sh)
   outside.txt          successful absolute paths outside /cvmfs, counted by top directories
   summary.txt arch.txt skipped.txt
-This script never walks CVMFS: it looks up explicit traced paths (lstat/readlink, cached with --cache), reads ONCE each
-directory that the traced job itself opened as a directory (rule listed-by-job; one lstat per file added, no descent) and, for
-the whole/sibling directories, calls `attr -q -g catalog_counters <dir>` (one lookup per directory; "unknown" when the directory
-has no catalog of its own). The recursive read of those directories happens only in build.sh, after the user has confirmed.
+What this script reads on CVMFS: explicit traced paths (lstat/readlink, cached with --cache); ONCE each directory that the
+traced job itself opened as a directory (rule listed-by-job; one lstat per file added, no descent); for the whole/sibling
+directories `attr -q -g catalog_counters <dir>` (one lookup per directory; "unknown" when the directory has no catalog of its
+own); and the directories of the rules that are MEASURED (measure=True in RULES: the Geant4 data sets a job opened and Pythia's
+directory of parton-density files, a few small trees; or --measure RULE, which needs the user's consent for that rule): those
+are read whole, nothing outside them. Every
+other recursive read happens only in build.sh, after the user has confirmed.
 --offline answers every lookup from --cache alone (tests, or a host without /cvmfs).
 Old traces (strace without -y): a path relative to a descriptor cannot be resolved (find, rm -r, tar use dups of descriptors,
 which a file trace does not show); such calls are counted and unresolved.txt names the programs and the /cvmfs directories
@@ -66,6 +69,9 @@ import argparse, collections, gzip, hashlib, itertools, json, os, pickle, re, st
 #   pydir      : the top-level python package directory that holds the traced file (regex group 1)
 # bound=True : if the directory has no catalog of its own, use the size of the catalog above it as an upper bound (releases
 #              whose platform directories share one catalog); otherwise "unknown" and 0 in the caps.
+# measure=True (or --measure RULE): if the directory has no catalog of its own, its size is MEASURED: the directory is read
+#              (and for a whole rule every directory below it, never anything outside it) and each file gets one lstat.
+#              Only for rules whose directories are small, known trees; all other sizes stay "unknown".
 RULES = [
     dict(name="athena-installarea", mode="whole", named=True, bound=True,
          pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/Athena/[^/]+/InstallArea/[^/]+)/"),
@@ -75,6 +81,14 @@ RULES = [
          pat=r"^(/cvmfs/cms\.cern\.ch/[^/]+/cms/cmssw/CMSSW_[^/]+)/"),
     dict(name="cms-package-small", mode="whole-small", named=True, traced_only=("rocm", "cudnn", "cuda", "llvm"),
          pat=r"^(/cvmfs/cms\.cern\.ch/[a-z0-9]+_[a-z0-9_]+_gcc\d+/(?:external|lcg|cms)/([^/]+)/[^/]+)/"),
+    # Geant4 opens the files of a data set when an event first needs them (one file per isotope in PhotonEvaporation: 200 ttbar
+    # events opened 2,524 of 3,110), so a data set of which ONE file was opened is taken whole. Data sets no job opened stay out.
+    dict(name="geant4-data", mode="whole", measure=True,
+         pat=r"^(/cvmfs/atlas\.cern\.ch/repo/sw/software/[^/]+/Geant4/share/[^/]+/data/[^/]+)/"),
+    # Pythia opens a parton-density file when the process asks for that set (minimum bias: also the pomeron set; the other
+    # eleven processes: one file), so the directory of those files is taken whole.
+    dict(name="pythia8-pdfdata", mode="whole", measure=True,
+         pat=r"^(/cvmfs/sft\.cern\.ch/lcg/releases/MCGenerators/pythia8/[^/]+/[^/]+/share/Pythia8/pdfdata)/"),
     dict(name="atlas-groupdata-releasedata", mode="siblings",
          pat=r"^/cvmfs/atlas\.cern\.ch/repo/sw/database/(?:GroupData|ReleaseData)/.+/[^/]+$"),
     dict(name="cms-data", mode="siblings",
@@ -527,6 +541,7 @@ def main():
     ap.add_argument("--no-counters", action="store_true", help="do not call attr: every directory size is unknown")
     ap.add_argument("--no-rules", action="store_true", help="traced files only: ignore the whole/sibling rules (for comparison with a plain trace total)")
     ap.add_argument("--no-listed-dirs", action="store_true", help="do not add the direct children of directories the job opened as directories (rule listed-by-job)")
+    ap.add_argument("--measure", action="append", default=[], metavar="RULE", help="measure the directories of this rule that have no catalog of their own by reading them (whole rules: recursively, inside the directory only; direct-children rules: one read each). Repeatable. geant4-data and pythia8-pdfdata are always measured. Reads CVMFS directories: only with the user's consent for that rule")
     ap.add_argument("--explain", action="store_true", help="print the symlink chain of each given path and exit")
     a = ap.parse_args()
 
@@ -668,11 +683,37 @@ def main():
                 break
 
     # sizes of directories from catalog counters (explicit single lookups); decide whole-small
-    def dir_size(d, r):
+    measured = set(a.measure) | {r["name"] for r in RULES if r.get("measure")}
+    def measure(d, recursive):
+        """Size of d by reading it: its files and links (recursive: and those of every directory below it). None if a
+        directory cannot be read (offline: is not in the cache)."""
+        n = dict(regular=0, symlink=0, dirs=0, bytes=0, reads=0)
+        todo = [d]
+        while todo:
+            x = todo.pop()
+            kids = W.listdir(x); n["reads"] += 1
+            if kids is None: return None
+            for name, kind in kids:
+                p = x + "/" + name
+                if kind == "d":
+                    n["dirs"] += 1
+                    if recursive: todo.append(p)
+                elif kind == "l": n["symlink"] += 1
+                else:
+                    st = W.lst(p)
+                    if st and st[0] == "f": n["regular"] += 1; n["bytes"] += st[1]
+        return n
+    def dir_size(d, r, rule=None, recursive=True):
         """-> dict(regular, symlink, dirs, bytes, how)"""
         c = None if a.no_counters else counters(d, ccache, a.offline)
         if c and own_catalog(d, c):
             return dict(regular=c["regular"], symlink=c["symlink"], dirs=c["dirs"], bytes=c["bytes"], how="exact")
+        if (rule or (r or {}).get("name")) in measured:
+            m = measure(d, recursive)
+            if m:
+                stats["measured_dirs"] += 1; stats["measured_reads"] += m["reads"]
+                return dict(regular=m["regular"], symlink=m["symlink"], dirs=m["dirs"], bytes=m["bytes"],
+                            how=f"measured ({m['reads']} directory read{'s' if m['reads'] != 1 else ''}, one lstat per file)")
         if c and r and r.get("bound"):
             return dict(regular=c["regular"], symlink=c["symlink"], dirs=c["dirs"], bytes=c["bytes"], how=f"upper bound (catalog {c['mount']}, all platforms)")
         return dict(regular=None, symlink=None, dirs=None, bytes=None, how="unknown")
@@ -694,7 +735,7 @@ def main():
     for d in [d for d in wholes if inside_whole(d, strict=True)]: del wholes[d]
     for d in [d for d in sibs if inside_whole(d)]: del sibs[d]
     whole_info = {d: dir_size(d, r) for d, (ly, n, r) in wholes.items()}
-    sib_info = {d: dir_size(d, None) for d in sibs}
+    sib_info = {d: dir_size(d, None, rule=sibs[d][1], recursive=False) for d in sibs}
     save()
 
     # drop entries covered by a whole dir (anything inside) or a sibling dir (direct non-directory children)
@@ -796,6 +837,8 @@ def main():
         P(f"rule listed-by-job: {lsum['n']} directories that the job opened as directories lie outside the whole directories; in {lsum['incomplete']} of them "
           f"the traced entries were not all: added by name {lsum['new_f']} files ({lsum['bytes']/1e9:.3f} GB), {lsum['new_l']} symlinks (not followed), "
           f"{lsum['new_d']} directory entries (in the counts above; dirs_listed.txt, listed_added.txt); directory reads this run {W.nlist}")
+    if stats["measured_dirs"]:
+        P(f"measured by reading them (rules {', '.join(sorted(measured))}): {stats['measured_dirs']} directories, {stats['measured_reads']} directory reads in all (cached)")
     if excl_report:
         P("left out (chains dropped; files and bytes = distinct real files not wanted through another path):")
         for x, why in excl:

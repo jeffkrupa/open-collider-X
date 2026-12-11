@@ -336,6 +336,48 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertFalse({f"{P}/other.py", f"{P}/lib.so", f"{P}/sub"} & self.lists(out2)["cms-2-external"])
 
+    def test_geant4_data_set_whole_and_measured(self):
+        """One opened file of an ATLAS Geant4 data set takes the data set whole (Geant4 opens the other files when an event
+        needs them), with its size measured by reading that directory only; a data set that was only looked at stays out.
+        Other rules are measured only when asked (--measure RULE)."""
+        G = "/cvmfs/atlas.cern.ch/repo/sw/software/25.0/Geant4/share/geant4.10.6/data"
+        X = "/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x"
+        Y = "/cvmfs/sft.cern.ch/lcg/releases/MCGenerators/pythia8/317-fcd99/x86_64-el9-gcc14-opt/share/Pythia8"
+        more = fake_cache(files=[(f"{G}/PhotonEvaporation/z83.a209", 100), (f"{G}/PhotonEvaporation/z84.a210", 200),
+                                 (f"{G}/PhotonEvaporation/sub/deep.dat", 50), (f"{G}/G4NDL/big.z", 9000), (f"{X}/other.root", 30),
+                                 (f"{Y}/pdfdata/proton.dat", 7), (f"{Y}/pdfdata/pomeron.data", 5), (f"{Y}/xmldoc/Index.xml", 3), (f"{Y}/xmldoc/Other.xml", 3)],
+                          links=[(f"{G}/PhotonEvaporation/latest", "z84.a210")], dirs=[f"{X}/subdir"], start=7000)
+        more["__ls__"] = {f"{G}/PhotonEvaporation": [["latest", "l"], ["sub", "d"], ["z83.a209", "f"], ["z84.a210", "f"]],
+                          f"{G}/PhotonEvaporation/sub": [["deep.dat", "f"]],
+                          f"{Y}/pdfdata": [["pomeron.data", "f"], ["proton.dat", "f"]],
+                          X: [["file.root", "f"], ["other.root", "f"], ["subdir", "d"]]}
+        with tempfile.TemporaryDirectory() as T:
+            t = f"{T}/t.out"
+            wr(t, f'''1 openat(AT_FDCWD</tmp/w>, "{G}/PhotonEvaporation/z83.a209", O_RDONLY) = 3<{G}/PhotonEvaporation/z83.a209>
+1 newfstatat(AT_FDCWD</tmp/w>, "{G}/G4NDL", {{st_mode=S_IFDIR|0755, st_size=4096, ...}}, 0) = 0
+1 openat(AT_FDCWD</tmp/w>, "{X}/file.root", O_RDONLY) = 3<{X}/file.root>
+1 openat(AT_FDCWD</tmp/w>, "{Y}/pdfdata/proton.dat", O_RDONLY) = 3<{Y}/pdfdata/proton.dat>
+1 openat(AT_FDCWD</tmp/w>, "{Y}/xmldoc/Index.xml", O_RDONLY) = 3<{Y}/xmldoc/Index.xml>
+''')
+            r, out = self.run_mklist(T, [t], more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            w = [l.split("\t") for l in rd(f"{out}/dirs_whole.txt").splitlines() if not l.startswith("#")]
+            # Pythia's parton-density files: the directory whole (2 files, 12 bytes); its other data only as traced
+            self.assertEqual([x[1:7] for x in w if x[2] == "pythia8-pdfdata"], [[f"{Y}/pdfdata", "pythia8-pdfdata", "2", "0", "0", "12"]])
+            self.assertFalse([x for x in w if "xmldoc" in x[1]])
+            g = [x for x in w if x[2] == "geant4-data"]
+            self.assertEqual([x[1:7] for x in g], [[f"{G}/PhotonEvaporation", "geant4-data", "3", "1", "1", "350"]])
+            self.assertIn("measured (2 directory reads", g[0][7])
+            L = set().union(*self.lists(out).values())
+            self.assertIn(f"{G}/G4NDL", L)                                              # the directory entry, nothing in it
+            self.assertFalse([p for p in L if "big.z" in p or "PhotonEvaporation/" in p])    # inside the whole directory: not listed singly
+            s = [l.split("\t") for l in rd(f"{out}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([(x[1], x[6]) for x in s], [(X, "unknown")])              # not measured unless asked
+            r, out2 = self.run_mklist(T, [t], "--measure", "atlas-groupdata-releasedata", more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            s = [l.split("\t") for l in rd(f"{out2}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([(x[1], x[3], x[5], x[6]) for x in s], [(X, "2", "1", "1030")])  # file.root 1000 + other.root 30; subdir not entered
+
     def test_two_releases_stop_the_run(self):
         """A second CMSSW release with a traced FILE in it is a surprise: exit 3 and no lists, not 5 GB more."""
         C = self.CMS
@@ -406,6 +448,18 @@ class CheckSh(unittest.TestCase):
 
 
 class LayerScript(unittest.TestCase):
+    def test_left_out_repositories_are_empty_directories(self):
+        """build.sh's final script: a whole repository named in excludes.txt exists in the image as an empty directory (the
+        state the test runs had); a directory below a repository is not created, comment lines are skipped."""
+        line = [l for l in rd(os.path.join(SC, "build.sh")).splitlines() if l.startswith('X="${EXCLUDES_FILE:-')]
+        self.assertEqual(len(line), 1)
+        with tempfile.TemporaryDirectory() as T:
+            wr(f"{T}/excludes.txt", "# CMS integration builds /cvmfs/not-this.cern.ch\n/cvmfs/cms-ib.cern.ch\n# why\n/cvmfs/atlas.cern.ch/repo/containers\n/cvmfs/unpacked.cern.ch/\n")
+            r = subprocess.run(["bash", "-c", line[0]], env=dict(os.environ, EXCLUDES_FILE=f"{T}/excludes.txt", IMAGE_ROOT=f"{T}/img"), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(sorted(os.listdir(f"{T}/img/cvmfs")), ["cms-ib.cern.ch", "unpacked.cern.ch"])
+            self.assertEqual(os.listdir(f"{T}/img/cvmfs/cms-ib.cern.ch"), [])
+
     def test_copy_one_layer(self):
         """build.sh's layer script on a small tree: list entries without recursion, whole directories, direct children,
         and an excluded directory that shares its first letters with a kept one."""

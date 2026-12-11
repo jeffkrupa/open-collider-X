@@ -144,6 +144,10 @@ chmod 0755 /opt/multidet/bin/multidet-run3; chmod 0644 /opt/multidet/repo.tar.gz
 rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort > /opt/multidet/RPMS || true
 ( cd /cond && tar --exclude=./cvmfs -cf - . ) | tar -C /opt/multidet/conditions -xpf - --no-same-owner
 [ -d /cond/cvmfs ] && ( cd /cond/cvmfs && tar -cf - . ) | tar -C /cvmfs -xpf - --no-same-owner
+# A whole repository that the lists leave out (excludes.txt: /cvmfs/cms-ib.cern.ch, the nightly repositories, unpacked) exists
+# in the image as an EMPTY directory: that is the state the test runs had (an empty directory bound over each; scram reads
+# /cvmfs/cms-ib.cern.ch in every job). "No such directory" was never tested.
+X="${EXCLUDES_FILE:-/ctx/excludes.txt}"; if [ -s "$X" ]; then grep -E '^/cvmfs/[^/]+/?$' "$X" | sed 's|/*$||' | while read -r d; do mkdir -p "${IMAGE_ROOT:-}$d"; done; fi
 true
 EOS
 }
@@ -200,6 +204,7 @@ if has_stage final; then
     doit "{ echo 'commit: ${COMMIT}'; echo \"date: \$(date -u +%FT%TZ)\"; echo 'source: git archive ${COMMIT} (containers/run3/selfcontained/build.sh)'; echo 'uncommitted:'; } > '${CTX}/src/PROVENANCE'"
     doit "( cd '${CTX}/src' && tar czf '${CTX}/repo.tar.gz' --owner=0 --group=0 . ) && cp '${CTX}/src/containers/run3/entrypoint.sh' '${CTX}/entrypoint.sh'"
     doit "printf 'tag=%s\ncommit=%s\nbuilt=%s\nbase=%s\nplatform=linux/%s\nrecipe=selfcontained/build.sh (layers: ${LAYERS[*]})\n' '${FINAL_TAG}' '${COMMIT}' \"\$(date -u +%FT%TZ)\" '${ROOTFS##*/}' ${ARCH} > '${CTX}/IMAGE_INFO'"
+    doit "cp '${LISTS}/excludes.txt' '${CTX}/excludes.txt'"
     emit_script final.sh final_script
     doit "${PODMAN} rm -f ocx-final >/dev/null 2>&1 || true"
     doit "${PODMAN} run --name ocx-final --network none -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
