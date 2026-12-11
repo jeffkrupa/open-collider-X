@@ -6,7 +6,7 @@
 Each test is one defect found on the first real traces (2026-12-10, .pi/copy_scope_x86_64.md "How the lists were checked"),
 written as a known answer: a few strace lines, or a small tree of files and links, and the exact set that must come out.
 """
-import gzip, importlib.util, io, json, os, shutil, subprocess, sys, tempfile, unittest
+import gzip, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SC = os.path.dirname(HERE)
@@ -1114,7 +1114,12 @@ class EntryPoint(unittest.TestCase):
                 self.assertEqual(os.listdir(f"{T}/scratch"), [])
             for j in ("seed100001", "seed100002"):
                 for f in ("atlas/HITS.pool.root", "cms/step1_gensim.root"): os.makedirs(os.path.dirname(f"{T}/pool/{j}/{f}"), exist_ok=True); wr(f"{T}/pool/{j}/{f}", "x")
-            for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool"}):
+            with open(os.path.join(REPO, "scripts", "common.sh")) as f:                    # the switch's one default: the test holds with either
+                default = re.search(r'^export MULTIDET_PILEUP="\$\{MULTIDET_PILEUP:-([01])\}"$', f.read(), re.M).group(1)
+            if default == "1":                                                              # nothing set = pileup: no pool, refused at the start
+                r, job = self.run_ep(T)
+                self.assertEqual((r.returncode, job), (2, None), r.stdout + r.stderr); self.assertIn("MULTIDET_PILEUP=1 needs MULTIDET_PILEUP_POOL=", r.stdout)
+            for env in ({} if default == "0" else {"MULTIDET_PILEUP_POOL": f"{T}/pool"}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool"}):
                 r, job = self.run_ep(T, env=env)
                 self.assertEqual((r.returncode, job), (0, f"ttbar 7 5 {T}/out/seed7 min 0"), (env, r.stdout, r.stderr))
             r, job = self.run_ep(T, env={"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": f"{T}/pool", "JOB_STEPS": "gen", "MULTIDET_SITE": ""})

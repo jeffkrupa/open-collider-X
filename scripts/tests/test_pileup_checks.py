@@ -38,9 +38,13 @@ def pool(T, jobs=("seed100001", "seed100002"), dets=("atlas", "cms"), name="pool
     os.makedirs(p, exist_ok=True); return p
 
 
+# the switch's one default, read from scripts/common.sh: the tests hold with either value, so the flip is that one line
+with open(COMMON) as _f: DEFAULT = re.search(r'^export MULTIDET_PILEUP="\$\{MULTIDET_PILEUP:-([01])\}"$', _f.read(), re.M).group(1)
+
+
 class Default(unittest.TestCase):
     def test_one_default_exported(self):
-        for env, want in (({}, "0"), ({"MULTIDET_PILEUP": ""}, "0"), ({"MULTIDET_PILEUP": "0"}, "0"), ({"MULTIDET_PILEUP": "1"}, "1")):
+        for env, want in (({}, DEFAULT), ({"MULTIDET_PILEUP": ""}, DEFAULT), ({"MULTIDET_PILEUP": "0"}, "0"), ({"MULTIDET_PILEUP": "1"}, "1")):
             rc, out = sh('bash -c \'echo "$MULTIDET_PILEUP"\'', env)              # a child process sees it: exported
             self.assertEqual((rc, out), (0, want), env)
 
@@ -55,7 +59,7 @@ class Default(unittest.TestCase):
                 if f.endswith((".sh", ".py", ".sbatch")) or f in ("Containerfile",):
                     with open(os.path.join(d, f), errors="replace") as fh: txt = fh.read()
                     hits += [f"{os.path.relpath(os.path.join(d, f), REPO)}: {m}" for m in re.findall(r"\$\{MULTIDET_PILEUP:?[-=][^}]*\}", txt)]
-        self.assertEqual(hits, ['scripts/common.sh: ${MULTIDET_PILEUP:-0}'])
+        self.assertEqual(hits, ['scripts/common.sh: ${MULTIDET_PILEUP:-' + DEFAULT + '}'])
 
 
 class Seeds(unittest.TestCase):
@@ -79,7 +83,8 @@ class CheckPileup(unittest.TestCase):
         for v in ("true", "2", "yes", " 1", "1 ", "on", "01"):
             rc, out = sh("check_pileup t", {"MULTIDET_PILEUP": v})
             self.assertEqual(rc, 1, v); self.assertIn(f"MULTIDET_PILEUP='{v}': 0 (no pileup) or 1 (pileup)", out)
-        for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "0", "MULTIDET_PILEUP_POOL": "/no/such/dir"}):
+        self.assertEqual(sh("check_pileup t", {})[0], int(DEFAULT), "unset = the default")   # 1 without a pool: refused
+        for env in ({"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": "0", "MULTIDET_PILEUP_POOL": "/no/such/dir"}):
             self.assertEqual(sh("check_pileup t", env), (0, ""), env)            # off: the pool is not looked at
 
     def test_pool_layouts(self):
@@ -224,7 +229,8 @@ class PileupDefaults(unittest.TestCase):
     def test_values(self):
         self.assertEqual(sh(self.SHOW, {"MULTIDET_PILEUP": "1"}), (0, "thin:0.1:1|4000|1500|5|set"))   # exported: a child sees them
         for env in ({}, {"MULTIDET_PILEUP": "0"}, {"MULTIDET_PILEUP": ""}):
-            self.assertEqual(sh(self.SHOW, env), (0, "||||"), env)                                      # without pileup: not set at all
+            on = (env.get("MULTIDET_PILEUP") or DEFAULT) == "1"                                       # unset or empty: the default
+            self.assertEqual(sh(self.SHOW, env), (0, "thin:0.1:1|4000|1500|5|set" if on else "||||"), env)   # without pileup: not set at all
         self.assertEqual(sh(self.SHOW, dict(ESC, MULTIDET_PILEUP="1", ATLAS_PILEUP_READ="seq")), (0, "seq|0|0|0|set"))   # the escapes are kept
         self.assertEqual(sh(self.SHOW, {"MULTIDET_PILEUP": "1", "ATLAS_PILEUP_READ": "shuffle", "CMS_PILEUP_MIN_POOL": "20000"}), (0, "shuffle|4000|20000|5|set"))
 
