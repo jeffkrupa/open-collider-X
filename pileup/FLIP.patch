@@ -1,0 +1,211 @@
+pileup/FLIP.patch: the text that changes when pileup becomes the default (review-flip F8). Prepared on 2026-12-11 on top
+of commit "docs/CONTAINERS.md: the ATLAS_PILEUP_READ modes as atlas/run_atlas.sh has them (fix of the F4-F7 docs
+commit)"; NOT applied: pileup is off by default (scripts/common.sh line 7).
+
+The flip commit is this patch plus line 7 of scripts/common.sh, in this order (the hunk of scripts/common.sh has line 7,
+unflipped, as its context, and only one line of context on each side, so that the patch applies also after `git revert`
+of the defaults commit named below), from the top of the repository:
+
+  git apply --check pileup/FLIP.patch && git apply pileup/FLIP.patch
+  sed -i '7s/^export MULTIDET_PILEUP="\${MULTIDET_PILEUP:-0}"$/export MULTIDET_PILEUP="${MULTIDET_PILEUP:-1}"/' scripts/common.sh
+  sed -n 7p scripts/common.sh          # must print: export MULTIDET_PILEUP="${MULTIDET_PILEUP:-1}"
+  git rm -q pileup/FLIP.patch
+  for t in containers/run3/selfcontained/tests/test_selfcontained.py atlas/tests/test_pileup_read.py \
+           scripts/tests/test_pileup_checks.py scripts/tests/test_steplogs.py; do python3 -I -B "$t" || break; done
+  git commit -a -m "Pileup on by default: MULTIDET_PILEUP=1 in scripts/common.sh"
+
+Check by hand before the commit: the PLACEHOLDERs of containers/run3/selfcontained/README.md, section "Pileup (on by
+default)" (where the pool is, its size, the memory to give a job, aarch64), and the sentence "only a test pool exists" in
+its "Limits": written when only the test pool of 2 x 250 events existed.
+
+Files: README.md, docs/CONTAINERS.md, containers/run3/selfcontained/README.md, containers/run3/entrypoint.sh,
+atlas/run_atlas.sh, cms/run_cms.sh, scripts/common.sh (comments and documentation only; no code line). True either way
+and not in the patch: docs/CONTAINERS.md "Pool limits and reading" and "Defaults of a pileup job", run_all.sh's header,
+the messages of check_pileup. The tests read the default from scripts/common.sh and pass with either value.
+
+What the flip does beyond the text: a job without MULTIDET_PILEUP_POOL is refused at the start (exit code 2), so every
+submission (condor, slurm, the image) must bind and name a pool or set MULTIDET_PILEUP=0; the four defaults of a pileup
+job (scripts/common.sh lines 8-22, commit "Pileup on: default change for pileup-on jobs only, drop with `git revert`:
+ATLAS thinned reading and pool limits"), unless dropped, then apply to every job that does not set them. The self-contained image is
+rebuilt from prebuilt up (scripts/common.sh changes), not from the layers. Undo: git revert of the flip commit.
+
+--- a/README.md
++++ b/README.md
+@@ -6,8 +6,8 @@
+ | Step | Software | Configuration |
+ |---|---|---|
+ | Generator | Pythia 8.317, HepMC3 3.3.1 (LCG_110) | 13.6 TeV cards in `config/pythia/` |
+-| ATLAS | Athena 25.0.72 | MC23e, full Geant4 simulation, pile-up off by default (`MULTIDET_PILEUP=1`: MC23e pile-up), DAOD_PHYSLITE with constituent-level content |
+-| CMS | CMSSW 14_0_21 | 2024 conditions, HLT menu 2024v14, pile-up off by default (`MULTIDET_PILEUP=1`: 2024 pile-up), NanoAOD with PF candidates, tracks and clusters |
++| ATLAS | Athena 25.0.72 | MC23e, full Geant4 simulation, MC23e pile-up by default (from a pool, `MULTIDET_PILEUP_POOL`; `MULTIDET_PILEUP=0`: none), DAOD_PHYSLITE with constituent-level content |
++| CMS | CMSSW 14_0_21 | 2024 conditions, HLT menu 2024v14, 2024 pile-up by default (from a pool, `MULTIDET_PILEUP_POOL`; `MULTIDET_PILEUP=0`: none), NanoAOD with PF candidates, tracks and clusters |
+ 
+ Every release above is an official build of its experiment for both architectures, read from CVMFS.
+ `config/versions.env` picks the builds of the host (`uname -m`); nothing is emulated on either.
+--- a/docs/CONTAINERS.md
++++ b/docs/CONTAINERS.md
+@@ -1,7 +1,7 @@
+ # The Run 3 job image: x86_64 and ARM
+ 
+-State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up exists and is
+-off by default, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
++State on 2026-11-29. The image runs one seed of the Run 3 chain (generator, ATLAS MC23e, CMS 2024; pile-up is on by
++default and needs a pool, see "Pileup" in Section 3) natively on x86_64 and on aarch64. It has been run on x86_64 at NERSC. It has **not yet run on ARM hardware**:
+ Section 5 is the test to do on the first ARM host.
+ 
+ | File | What it is | State |
+@@ -96,11 +96,12 @@
+ 
+ ### Pileup
+ 
+-Off by default. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, `atlas/python/MultiDetPileup.py`.
++On by default: a job needs a pool (below), and one without is refused at the start (exit code 2); `-e MULTIDET_PILEUP=0`
++turns pileup off. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, `atlas/python/MultiDetPileup.py`.
+ 
+-- **Switch.** `-e MULTIDET_PILEUP=1` turns it on, `0` (the default) off. The default is written once, in
+-  `scripts/common.sh`; making pileup the default is the change of its `0` to `1`. Any other value stops the job at the start
+-  with exit code 2.
++- **Switch.** `-e MULTIDET_PILEUP=0` turns it off, `1` (the default) on. The default is written once, in
++  `scripts/common.sh`; making no pileup the default again is the change of its `1` to `0` (`git revert` of the commit
++  that made it 1). Any other value stops the job at the start with exit code 2.
+ - **Pool.** Minimum-bias events simulated beforehand by `pileup/build_pool.sh` (one directory per pool job, or a directory of
+   them; `pileup/split_cms_pool.sh` rewrites the CMS files into files of 3 events). Not in the image: bind it,
+   `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`. With `/cvmfs` the chain binds `<dir>` into its own EL9 containers; the
+--- a/containers/run3/selfcontained/README.md
++++ b/containers/run3/selfcontained/README.md
+@@ -31,7 +31,7 @@
+ |---|---|
+ | Cores | `--cpus N` (the job reads the container's CPU quota) or `-e MULTIDET_CPUS=N` (wins over the quota). With neither it takes every CPU it sees. With 8 or more, ATLAS and CMS run side by side with 4 threads each: **one job never uses more than 8 cores**; fill a larger machine with several containers, each with its own seed and final directory. Below 8: ATLAS, then CMS, each with all cores (not measured). |
+ | Keep level | 5th argument: `min`, `aod`, `std`, `all`. Measured without pileup on lxplus9110 [C]: `min` 0.12, `std` 0.39, `all` 3.5 MB per event; `aod` `PLACEHOLDER`. |
+-| Pileup | Off. Pileup is the extra collisions that happen at the same time as each event in real LHC running. `-v <pool>:<dir> -e MULTIDET_PILEUP=1 -e MULTIDET_PILEUP_POOL=<dir>` turns it on, but needs a pool of pre-simulated collisions that is not in the image (see Limits; `docs/CONTAINERS.md`, "Pileup"). |
++| Pileup | On by default. Pileup is the extra collisions that happen at the same time as each event in real LHC running. It needs a pool of pre-simulated collisions that is not in the image: `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`; without one the job stops at the start with exit code 2. `-e MULTIDET_PILEUP=0` turns pileup off (see "Pileup" below; `docs/CONTAINERS.md`, "Pileup"). |
+ 
+ - SELinux enforcing (`getenforce` prints `Enforcing`): add `--security-opt label=disable`; without it the bound directories
+   cannot be written and the job stops at once with exit code 2. Do not use `:z` on the binds instead: it relabels host files.
+@@ -168,7 +168,7 @@
+ ## Limits and known issues (2026-12-11)
+ 
+ - The image has never been built or run; all numbers come from the same chain outside it.
+-- Pileup is off by default (`MULTIDET_PILEUP=0`). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
++- Pileup is on by default (`MULTIDET_PILEUP=1`; "Pileup" below). The image holds no pool; only a test pool exists (2 x 250 events per experiment); no pileup job has run offline, in an image or on aarch64.
+ - With pileup the job needed 14.2 to 14.7 GiB at 8 cores [D]; it never ran under a memory limit near that.
+ - Seeds: from 1, digits only, no leading zero (seed 0 never worked and is refused since commit "scripts/common.sh: check_seed refuses seed 0, which never worked"); with pileup at most 12,133,486 and at least 4 events; anything else is refused with exit code 1.
+ - The same seed gives the same generated events: give every job its own seed.
+@@ -187,31 +187,29 @@
+    looks wrong, run it again with `-e KEEP_LOGS=1`);
+ 4. for exit codes 100 and above, the same from `/data/scratch/multidet_<process>_seed<seed>_*/keep/`. For exit code 2, `job.log` is enough.
+ 
+-## ALTERNATIVE TEXT, NOT TRUE WHILE THE DEFAULT IS 0: if pileup becomes the default
++## Pileup (on by default)
+ 
+-> Replaces the pileup lines above only once the default changes. Pending decision; nothing below is in the image.
+->
+-> - Pileup is on by default (the one default in `scripts/common.sh` set to 1); `-e MULTIDET_PILEUP=0` turns it off. Pool:
+->   `PLACEHOLDER` (in the image at `PLACEHOLDER`, or bound with `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`), size
+->   `PLACEHOLDER` GB. A missing, unreadable or empty pool, or a setting other than 0 or 1, stops the job at the start with
+->   exit code 2.
+-> - Pool limits, checked at the start from the pool's `pool_manifest.txt`, with commit "Pileup on: default change for
+->   pileup-on jobs only, drop with `git revert`: ATLAS thinned reading and pool limits" applied (it is droppable with
+->   `git revert`; without it: no limits, sequential reading): at least 4,000 ATLAS and 1,500 CMS events, CMS
+->   files of at most 5 events; the ATLAS pool is read thinned (`ATLAS_PILEUP_READ=thin:0.1:1`). For a small test pool:
+->   `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`. A pool without a manifest
+->   (or with a file that its manifest does not cover) is refused at the start with exit code 2; `pileup/pool_manifest.sh
+->   <pool>` writes one.
+-> - Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
+->   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
+->   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
+-> - Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
+->   files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
+-> - 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target
+->   distribution in each experiment (a correct job fails one of these with probability below 1e-5), the mu plots, and
+->   `pileup_switch` (every chain ran with pileup, as asked).
+-> - With more than one thread the same seed gives the same pileup values to other events in each run (the order of the
+->   simulated events decides); the record files name the pool collisions each event got.
++- Pileup is on by default (the one default in `scripts/common.sh` set to 1); `-e MULTIDET_PILEUP=0` turns it off. Pool:
++  `PLACEHOLDER` (in the image at `PLACEHOLDER`, or bound with `-v <pool>:<dir> -e MULTIDET_PILEUP_POOL=<dir>`), size
++  `PLACEHOLDER` GB. A missing, unreadable or empty pool, or a setting other than 0 or 1, stops the job at the start with
++  exit code 2.
++- Pool limits, checked at the start from the pool's `pool_manifest.txt`, with commit "Pileup on: default change for
++  pileup-on jobs only, drop with `git revert`: ATLAS thinned reading and pool limits" applied (it is droppable with
++  `git revert`; without it: no limits, sequential reading): at least 4,000 ATLAS and 1,500 CMS events, CMS
++  files of at most 5 events; the ATLAS pool is read thinned (`ATLAS_PILEUP_READ=thin:0.1:1`). For a small test pool:
++  `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`. A pool without a manifest
++  (or with a file that its manifest does not cover) is refused at the start with exit code 2; `pileup/pool_manifest.sh
++  <pool>` writes one.
++- Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
++  8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
++  default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.
++- Seeds from 1 to 12,133,486, at least 4 events. Reconstructed and analysis files 2.5 to 4.5 times larger; three more
++  files: `atlas/pileup_record.root`, `cms/step2_pileup_record.root`, `cms/pileup_files.txt`.
++- 21 checks instead of 15 (`[qa] 21/21 checks passed`): the two record files, the pileup per event against its target
++  distribution in each experiment (a correct job fails one of these with probability below 1e-5), the mu plots, and
++  `pileup_switch` (every chain ran with pileup, as asked).
++- With more than one thread the same seed gives the same pileup values to other events in each run (the order of the
++  simulated events decides); the record files name the pool collisions each event got.
+ 
+ ## Sources
+ 
+--- a/containers/run3/entrypoint.sh
++++ b/containers/run3/entrypoint.sh
+@@ -1,7 +1,7 @@
+ #!/bin/bash
+ # multidet-run3: entry point of the Run 3 job image (containers/run3/Containerfile). Runs one seed through the
+-# repository's own condor/job.sh, unchanged: generator + ATLAS MC23e + CMS 2024 (pile-up off by default: MULTIDET_PILEUP, see
+-# docs/CONTAINERS.md "Pileup"), keep tier, delivery, cleanup.
++# repository's own condor/job.sh, unchanged: generator + ATLAS MC23e + CMS 2024 (pile-up on by default, from the pool the
++# caller binds: MULTIDET_PILEUP, MULTIDET_PILEUP_POOL, see docs/CONTAINERS.md "Pileup"), keep tier, delivery, cleanup.
+ #
+ #   <run> multidet-run3 <process> <seed> <nevents> <final dir> [keep=min|aod|std|all] [hepmc=0|1]      (as condor/job.sh)
+ #   <run> -e PROCESS=ttbar_13p6TeV -e SEED0=150000 -e FINAL_BASE=/out/ttbar_13p6TeV multidet-run3       (array form)
+--- a/atlas/run_atlas.sh
++++ b/atlas/run_atlas.sh
+@@ -3,7 +3,7 @@
+ #
+ #   atlas/run_atlas.sh <events.hepmc3|hepmc2> <outdir> <seed> <nevents>
+ #
+-# Chain (Athena ${ATHENA_RELEASE}, Run-3 MC23 geometry/conditions, no trigger; NO pile-up unless MULTIDET_PILEUP=1, see below):
++# Chain (Athena ${ATHENA_RELEASE}, Run-3 MC23 geometry/conditions, no trigger; pile-up unless MULTIDET_PILEUP=0, see below):
+ #   HepMC --Gen_tf.py--> EVNT --Sim_tf.py (FullG4MT_QS)--> HITS --Reco_tf.py--> AOD --Derivation_tf.py--> DAOD_PHYSLITE
+ #   The single DAOD_PHYSLITE also carries the constituent-level content (particle-flow objects before overlap removal,
+ #   full truth, all tracks, topoclusters) added by atlas/python/MultiDetPHYSLITE.py (ATLAS_EXTRA_CONTENT).
+@@ -62,8 +62,8 @@
+ GEN_FIRST_EVENT=""; [ -z "${ATLAS_FIRST_EVENT}" ] || GEN_FIRST_EVENT=" --firstEvent=${ATLAS_FIRST_EVENT}"
+ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'..': nothing in it is expanded here)
+ [ "${ATLAS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[atlas] ATLAS_STOP_AFTER=sim: no Reco_tf, no Derivation_tf"; echo "[atlas] done: $(date)"; ls -la *.pool.root; exit 0'
+-# Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0 (default, set in scripts/common.sh): no pileup; atlas_chain.sh and cmd.* are then
+-# byte-identical to those written before the switch existed. MULTIDET_PILEUP=1: the digitisation step of Reco_tf.py overlays
++# Pileup switch (same two names in cms/run_cms.sh). MULTIDET_PILEUP=0: no pileup; atlas_chain.sh and cmd.* are then
++# byte-identical to those written before the switch existed. MULTIDET_PILEUP=1 (the default, set in scripts/common.sh): the digitisation step of Reco_tf.py overlays
+ # minimum-bias events mixed directly from simulated HITS, with the release's MC23e settings (preset Campaigns.MC23e: the 2024
+ # pileup profile, mean mu 54.07 and sd 15.15; 39 bunch crossings from -800 to +150 ns):
+ #   MULTIDET_PILEUP_POOL=<dir>  the pool: an output directory of pileup/build_pool.sh (<dir>/atlas/HITS.pool.root) or a directory
+--- a/cms/run_cms.sh
++++ b/cms/run_cms.sh
+@@ -3,7 +3,7 @@
+ #
+ #   cms/run_cms.sh <events.hepmc2> <outdir> <seed> <nevents>
+ #
+-# Chain (CMSSW ${CMSSW_RELEASE}, Run-3 2024 geometry/conditions, NO pile-up unless MULTIDET_PILEUP=1 (see below), 2024 HLT menu):
++# Chain (CMSSW ${CMSSW_RELEASE}, Run-3 2024 geometry/conditions, pile-up unless MULTIDET_PILEUP=0 (see below), 2024 HLT menu):
+ #   HepMC2 --MCFileSource--> GEN-SIM --DIGI,L1,DIGI2RAW,HLT:2024v14--> GEN-SIM-RAW
+ #          --RAW2DIGI,L1Reco,RECO,RECOSIM,PAT--> AODSIM + MINIAODSIM --NANO(+PF candidates, tracks, PF clusters)--> NANOAODSIM
+ # Runs inside the cmssw-el9 apptainer wrapper (the image of the host's architecture) with CVMFS, on node-local scratch (CMS_SCRATCH, default \$TMPDIR or /tmp). Conditions from the CMS Frontier/CVMFS setup done by
+@@ -66,9 +66,9 @@
+ [ -z "${CMS_FIRST_EVENT}" ] || SOURCE_IDS="${SOURCE_IDS}; process.source.firstEvent = cms.untracked.uint32(${CMS_FIRST_EVENT})"
+ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing in it is expanded here); the EXIT trap copies the results
+ [ "${CMS_STOP_AFTER}" != sim ] || STOP_AFTER_SIM=$'\necho "[cms] CMS_STOP_AFTER=sim: no DIGI, RECO, NANO"; echo "[cms] done: $(date)"; ls -la *.root; exit 0'
+-# Pileup switch (the same two variables as atlas/run_atlas.sh). MULTIDET_PILEUP=0 (the default, set in scripts/common.sh): no pileup, and
++# Pileup switch (the same two variables as atlas/run_atlas.sh). MULTIDET_PILEUP=0: no pileup, and
+ # cms_chain.sh, cmd.* and the step configurations are byte-identical to the ones written before the switch existed.
+-# MULTIDET_PILEUP=1: step 2 overlays simulated minimum-bias events on every event (classical mixing of GEN-SIM hits, no
++# MULTIDET_PILEUP=1 (the default, set in scripts/common.sh): step 2 overlays simulated minimum-bias events on every event (classical mixing of GEN-SIM hits, no
+ # premixing), scenario CMS_PILEUP_SCENARIO: the official 2024 profile (table mean 44.9; crossings -12..+3 at 25 ns, Poisson).
+ #   MULTIDET_PILEUP_POOL=<dir>  the pool, the same two layouts as atlas/run_atlas.sh accepts: one job directory of
+ #                               pileup/build_pool.sh (<dir>/cms/step1_gensim.root; then that file alone is the pool) or a
+--- a/scripts/common.sh
++++ b/scripts/common.sh
+@@ -5,3 +5,3 @@
+ # atlas/run_atlas.sh, cms/run_cms.sh, check_seed below) sources this file before it reads it, and none has a default of its
+-# own; pileup/build_pool.sh sets 0 itself (a pool job never mixes). Making pileup the default is the change of this 0 to 1.
++# own; pileup/build_pool.sh sets 0 itself (a pool job never mixes). Pileup is the default; no pileup by default is this 1 as 0.
+ export MULTIDET_PILEUP="${MULTIDET_PILEUP:-0}"
