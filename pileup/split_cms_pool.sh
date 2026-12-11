@@ -21,6 +21,8 @@
 #                                                         reader does not work file by file: its files stay as they are.
 #                   cms_split.json, cms_split_inputs.txt  the summary of the check below; "<job> <file> <events>" per input file
 #                   cms_split_chain.sh, log/              the commands as run, and one cmsRun log per output file
+#                   pool_manifest.txt                     events and bytes of every file of the new pool (pileup/pool_manifest.py),
+#                                                         what the pileup preflight reads to check the floors
 # Compression     of the new files (pileup/split_cms_pool_cfg.py): ZSTD level 4 (the default of the release's output module)
 #                 unless LZMA is asked for; LZMA level 1 is what the pool's own production step writes (event content
 #                 RAWSIM). Not a physics setting: the events are the same with either (compared on a test pool,
@@ -124,6 +126,8 @@ for p in problems: print(f"[split] MISMATCH {p}")
 if not problems: print("[split] same events in the same order as the pool")
 sys.exit(1 if problems else 0)
 PY
+# the manifest of the new pool (events and bytes per file, pool_manifest.txt; read by the pileup preflight, scripts/common.sh)
+python3 "${REPO}/pileup/pool_manifest.py" "${NEW}" --tool pileup/split_cms_pool.sh --repo "${REPO}"
 echo "[split] done: \$(date)"
 INNER
 chmod +x "${NEW}/cms_split_chain.sh"

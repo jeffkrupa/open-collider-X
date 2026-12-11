@@ -10,7 +10,8 @@
 #               <outdir>/cms/step1_gensim.root     CMS GEN-SIM, RAWSIM event content
 # Also there:   the usual layout of run_all.sh (gen/ with the HepMC files, atlas/EVNT.pool.root, step logs, cmd.*, the chain
 #               scripts, atlas.log, cms.log) and pool_ids.json / pool_ids.txt, the identities read back from the pool files
-#               (summary / one line "<detector> <run> <lumi> <event>" per event).
+#               (summary / one line "<detector> <run> <lumi> <event>" per event), and pool_manifest.txt, the events and
+#               bytes of each pool file (pileup/pool_manifest.py; the pileup preflight checks the pool floors with it).
 #
 # This is run_all.sh with the pool knobs of atlas/run_atlas.sh and cms/run_cms.sh set, nothing else: the generator, both
 # simulations and every physics setting (geometry, conditions, simulator, ATLAS simulation preset, CMS beam spot, seeds) are
@@ -76,4 +77,7 @@ else
   apptainer exec --no-home $(apptainer_binds) -B "${REPO}" -B "${OUT}" "${ATLAS_CONTAINER}" \
     bash -c 'source "$0/gen/env_lcg.sh" >/dev/null 2>&1; exec python3 -P "$0/pileup/pool_ids.py" "$@"' "${REPO}" "${ARGS[@]}"
 fi
+# The manifest (events and bytes per pool file, ${OUT}/pool_manifest.txt): the pileup preflight reads the pool's size from it
+# without opening a ROOT file (scripts/common.sh check_pool_floor)
+bash "${REPO}/pileup/pool_manifest.sh" "${OUT}" pileup/build_pool.sh
 echo "[pool] done: ${OUT}"

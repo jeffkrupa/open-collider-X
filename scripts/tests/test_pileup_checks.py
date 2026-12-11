@@ -7,7 +7,7 @@ condor/job.sh and containers/run3/entrypoint.sh run before anything else) and po
 Each test is a known answer: a small pool of empty or one-byte stand-in files laid out as pileup/build_pool.sh lays out a
 pool, a setting, and the answer the run scripts must give (refused with a message, or accepted without a word).
 """
-import os, re, subprocess, tempfile, unittest
+import os, re, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -134,6 +134,83 @@ class CheckPileup(unittest.TestCase):
             rc, out = sh("check_pileup t", dict(on, CMS_NTHREADS="4x")); self.assertEqual(rc, 1); self.assertIn("CMS_NTHREADS='4x'", out)
             self.assertEqual(sh("check_pileup t 'gen atlas'", dict(on, CMS_NTHREADS="65")), (0, ""))           # no CMS chain
             self.assertEqual(sh("check_pileup t", {"MULTIDET_PILEUP": "0", "CMS_NTHREADS": "65"}), (0, ""))   # without pileup no limit
+
+
+def manifest(d, rows):
+    """a pool_manifest.txt in d as pileup/pool_manifest.py writes it: rows (detector, events, path relative to d)"""
+    with open(f"{d}/pool_manifest.txt", "w") as f:
+        f.write("# pool_manifest.txt of a test pool\n# <detector> <events> <bytes> <path relative to this file's directory>\n")
+        for det, n, p in rows: f.write(f"{det} {n} {os.path.getsize(os.path.join(d, p))} {p}\n")
+
+
+class Floors(unittest.TestCase):
+    """the pool floors (check_pool_floor), read from pool_manifest.txt without opening a ROOT file"""
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory(); T = self.T = self.td.name
+        self.p = pool(T)                                                      # 2 jobs, per-job manifests: ATLAS 250 + 250, CMS 250 + 250
+        for j in ("seed100001", "seed100002"): manifest(f"{self.p}/{j}", [("atlas", 250, "atlas/HITS.pool.root"), ("cms", 250, "cms/step1_gensim.root")])
+        self.c3 = pool(T, jobs=[f"seed100001_{k:05d}" for k in range(4)], dets=("cms",), name="c3")   # split: 4 CMS files at the top manifest
+        for j in ("seed100001", "seed100002"): touch(f"{self.c3}/{j}/atlas/HITS.pool.root")
+        manifest(self.c3, [("atlas", 250, f"seed10000{i}/atlas/HITS.pool.root") for i in (1, 2)] + [("cms", 3 if k < 3 else 1, f"seed100001_{k:05d}/cms/step1_gensim.root") for k in range(4)])
+        self.on = {"MULTIDET_PILEUP": "1", "MULTIDET_PILEUP_POOL": self.p}
+    def tearDown(self): self.td.cleanup()
+
+    def test_counts(self):
+        self.assertEqual(sh(f"pool_counts {self.p} atlas"), (0, "500 2 0 250"))
+        self.assertEqual(sh(f"pool_counts {self.c3} cms"), (0, "10 4 0 3"))
+        self.assertEqual(sh(f"pool_counts {self.p}/seed100001 cms"), (0, "250 1 0 250"))      # one job directory as the pool
+        self.assertEqual(sh(f"pool_counts {self.T}/none atlas"), (0, "0 0 0 0"))
+
+    def test_nothing_checked_or_said_without_floors(self):
+        for env in ({}, {"MULTIDET_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MAX_FILE_EVENTS": "0"}, {"CMS_PILEUP_MIN_POOL": "00"}):
+            self.assertEqual(sh("check_pileup t", dict(self.on, **env)), (0, ""), env)
+            self.assertEqual(sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_POOL=f"{self.T}/pool/seed100001", **env)), (0, ""), env)
+
+    def test_floors(self):
+        self.assertEqual(sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_MIN_POOL="500", CMS_PILEUP_MIN_POOL="500")), (0, ""))
+        rc, out = sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_MIN_POOL="501")); self.assertEqual(rc, 1)
+        self.assertIn(f"the atlas pool {self.p} holds 500 events (pool_manifest.txt), fewer than MULTIDET_PILEUP_MIN_POOL=501; MULTIDET_PILEUP_MIN_POOL=0 for a test", out)
+        rc, out = sh("check_pileup t", dict(self.on, CMS_PILEUP_MIN_POOL="501")); self.assertEqual(rc, 1); self.assertIn("fewer than CMS_PILEUP_MIN_POOL=501", out)
+        self.assertEqual(sh("check_pileup t 'gen atlas'", dict(self.on, CMS_PILEUP_MIN_POOL="501"))[0], 0)          # no CMS chain
+        self.assertEqual(sh("check_pileup t", dict(self.on, MULTIDET_PILEUP="0", CMS_PILEUP_MIN_POOL="501")), (0, ""))   # no pileup
+        rc, out = sh("check_pool_floor atlas " + self.p + " atlas", {"MULTIDET_PILEUP_MIN_POOL": "4000"}); self.assertEqual(rc, 1)   # the detector scripts' call
+
+    def test_file_size_limit(self):
+        rc, out = sh("check_pileup t", dict(self.on, CMS_PILEUP_MAX_FILE_EVENTS="5")); self.assertEqual(rc, 1)
+        self.assertIn("a cms pool file of " + self.p + " holds 250 events, more than CMS_PILEUP_MAX_FILE_EVENTS=5", out); self.assertIn("pileup/split_cms_pool.sh", out)
+        on3 = dict(self.on, MULTIDET_PILEUP_POOL=self.c3)
+        self.assertEqual(sh("check_pileup t", dict(on3, CMS_PILEUP_MAX_FILE_EVENTS="3", CMS_PILEUP_MIN_POOL="10", MULTIDET_PILEUP_MIN_POOL="500")), (0, ""))
+        self.assertEqual(sh("check_pileup t", dict(on3, CMS_PILEUP_MAX_FILE_EVENTS="2"))[0], 1)
+
+    def test_no_or_stale_manifest_warns(self):
+        os.remove(f"{self.p}/seed100002/pool_manifest.txt")
+        rc, out = sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_MIN_POOL="100000", CMS_PILEUP_MAX_FILE_EVENTS="5"))
+        self.assertEqual(rc, 0)
+        self.assertIn(f"[t] warning: 1 of 2 atlas pool file(s) of {self.p} are not in a pool_manifest.txt (or have changed since): MULTIDET_PILEUP_MIN_POOL not checked. A manifest for this pool: pileup/pool_manifest.sh {self.p}", out)
+        self.assertIn("CMS_PILEUP_MIN_POOL and CMS_PILEUP_MAX_FILE_EVENTS not checked", out)
+        touch(f"{self.c3}/seed100001_00002/cms/step1_gensim.root", b"rewritten")              # another size than in the manifest
+        rc, out = sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_POOL=self.c3, CMS_PILEUP_MAX_FILE_EVENTS="1"))
+        self.assertEqual(rc, 0); self.assertIn("warning: 1 of 4 cms pool file(s)", out)
+
+    def test_bad_values(self):
+        for n in ("MULTIDET_PILEUP_MIN_POOL", "CMS_PILEUP_MIN_POOL", "CMS_PILEUP_MAX_FILE_EVENTS"):
+            rc, out = sh("check_pileup t", dict(self.on, **{n: "4k"})); self.assertEqual(rc, 1, n); self.assertIn(f"{n}='4k': empty or 0 (no check), or a number of events", out)
+
+    def test_manifest_writer_round_trip(self):
+        """pileup/pool_manifest.py (with a stand-in for its ROOT count) writes what the reader reads"""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pool_manifest", os.path.join(REPO, "pileup", "pool_manifest.py")); pm = importlib.util.module_from_spec(spec); spec.loader.exec_module(pm)
+        q = pool(self.T, jobs=["b", "a"], name="q"); touch(f"{q}/a/atlas/HITS.pool.root", b"xyz")
+        for k in range(3): touch(f"{q}/a_{k:05d}/cms/step1_gensim.root")                     # split CMS files: no ATLAS file there
+        pm.entries = lambda path, tree: {"CollectionTree": 100, "Events": 3}[tree] + (7 if "/b/" in path else 0)
+        old = sys.argv; sys.argv = ["pool_manifest.py", q, "--tool", "test"]
+        try: self.assertEqual(pm.main(), 0)
+        finally: sys.argv = old
+        txt = open(f"{q}/pool_manifest.txt").read().splitlines()
+        self.assertTrue(txt[0].startswith(f"# pool_manifest.txt of {q}: written by test, repository "))
+        self.assertEqual(txt[2:4], ["atlas 100 3 a/atlas/HITS.pool.root", "atlas 107 1 b/atlas/HITS.pool.root"])
+        self.assertIn("# total cms 22 events in 5 files, largest file 10", txt)
+        self.assertEqual(sh(f"pool_counts {q} cms"), (0, "22 5 0 10")); self.assertEqual(sh(f"pool_counts {q} atlas"), (0, "207 2 0 107"))
 
 
 if __name__ == "__main__":

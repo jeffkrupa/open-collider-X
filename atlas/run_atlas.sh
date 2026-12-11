@@ -96,21 +96,23 @@ MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_
 # Reading knobs (NOT physics settings of the detector simulation; they change WHICH pool events an event gets). Both empty by
 # default, and then atlas_chain.sh is byte-identical to the one written before the knobs existed. Ignored without MULTIDET_PILEUP=1.
 #   ATLAS_PILEUP_READ=<mode>        how a digitisation sub-job goes through the pool (atlas/python/MultiDetPileup.py parse_read):
-#                                   empty: in list order from the job's start position (as before).
+#                                   empty or seq: in list order from the job's start position (as before).
 #                                   thin:<keep>:<group>   read groups of <group> pool events and skip at random in between, so
 #                                                         that the fraction <keep> of the pool positions is read (0 < keep < 1),
 #                                                         from a start drawn uniformly over the pool; e.g. thin:0.05:1
 #                                   shuffle               the pool files in an order drawn for every sub-job and pass
 #                                   shuffle+thin:<keep>:<group>   both
 #                                   The record tool is told the mode (--read) and checks the record against the same plan.
-#   MULTIDET_PILEUP_MIN_POOL=<n>    the ATLAS digitisation stops with an error if the pool holds fewer than <n> events (the CMS
-#                                   chain does not count its pool and ignores this).
+#   MULTIDET_PILEUP_MIN_POOL=<n>    the ATLAS pool must hold at least <n> events: checked from the pool's manifest before anything
+#                                   runs (scripts/common.sh check_pool_floor; no manifest: a warning) and by the digitisation,
+#                                   which stops with an error. Empty or 0: no floor. The CMS floor is CMS_PILEUP_MIN_POOL.
 ATLAS_PILEUP_READ="${ATLAS_PILEUP_READ:-}"; MULTIDET_PILEUP_MIN_POOL="${MULTIDET_PILEUP_MIN_POOL:-}"
-[[ "${ATLAS_PILEUP_READ}" =~ ^(|shuffle|(shuffle\+)?thin:0?\.[0-9]*[1-9][0-9]*:[1-9][0-9]*)$ ]] || { echo "[atlas] ATLAS_PILEUP_READ='${ATLAS_PILEUP_READ}': empty, shuffle, thin:<keep fraction, e.g. 0.05>:<group size> or shuffle+thin:<keep fraction>:<group size>"; exit 1; }
-case "${MULTIDET_PILEUP_MIN_POOL}" in *[!0-9]*) echo "[atlas] MULTIDET_PILEUP_MIN_POOL='${MULTIDET_PILEUP_MIN_POOL}': empty or a number of events"; exit 1;; esac
+[[ "${ATLAS_PILEUP_READ}" =~ ^(|seq|shuffle|(shuffle\+)?thin:0?\.[0-9]*[1-9][0-9]*:[1-9][0-9]*)$ ]] || { echo "[atlas] ATLAS_PILEUP_READ='${ATLAS_PILEUP_READ}': empty or seq, shuffle, thin:<keep fraction, e.g. 0.05>:<group size> or shuffle+thin:<keep fraction>:<group size>"; exit 1; }
+[ "${ATLAS_PILEUP_READ}" != seq ] || ATLAS_PILEUP_READ=""   # seq: the sequential reading, as with the knob empty
+case "${MULTIDET_PILEUP_MIN_POOL}" in *[!0-9]*) echo "[atlas] MULTIDET_PILEUP_MIN_POOL='${MULTIDET_PILEUP_MIN_POOL}': empty or 0 (no floor), or a number of events"; exit 1;; esac
 PU_READ_SETUP=""; PU_READ_RECORD=""   # text added to the postExec of the digitisation and to the record tool's command
 [ -z "${ATLAS_PILEUP_READ}" ] || { PU_READ_SETUP=", read=\"${ATLAS_PILEUP_READ}\""; PU_READ_RECORD=" --read ${ATLAS_PILEUP_READ}"; }
-[ -z "${MULTIDET_PILEUP_MIN_POOL}" ] || PU_READ_SETUP+=", min_pool=${MULTIDET_PILEUP_MIN_POOL}"
+[ "$(( 10#${MULTIDET_PILEUP_MIN_POOL:-0} ))" = 0 ] || PU_READ_SETUP+=", min_pool=$(( 10#${MULTIDET_PILEUP_MIN_POOL} ))"
 case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[atlas] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 or 1"; exit 1;; esac
 case "${ATLAS_PILEUP_WORKERS}" in *[!0-9]*|0) echo "[atlas] ATLAS_PILEUP_WORKERS='${ATLAS_PILEUP_WORKERS}': empty or a positive integer"; exit 1;; esac
 PU_RECO=""; PU_RECORD=""; PU_POOL=""   # text appended to / after the Reco_tf line of atlas_chain.sh; the pool directory to bind
@@ -124,6 +126,7 @@ if [ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER}" != sim ]; then
   else PU_FILES="$(printf '%s\n' "${PU_POOL}"/*/atlas/HITS.pool.root | LC_ALL=C sort | tr '\n' ' ')"; PU_FILES="${PU_FILES% }"; fi
   for f in ${PU_FILES}; do [ -s "$f" ] || { echo "[atlas] MULTIDET_PILEUP_POOL=${PU_POOL}: no atlas/HITS.pool.root and no */atlas/HITS.pool.root in it (paths with blanks are not supported)"; exit 1; }; done
   check_pool_paths atlas ${PU_FILES} || exit 1
+  check_pool_floor atlas "${PU_POOL}" atlas || exit 1   # MULTIDET_PILEUP_MIN_POOL, from the pool's manifest (scripts/common.sh)
   PU_RECO=" --inputLowPtMinbiasHitsFile ${PU_FILES} --numberOfLowPtMinBias 98.5 --numberOfHighPtMinBias 0 --jobNumber ${SEED} --skipEvents 0"
   PU_RECO+=" --splitConfig 'HITtoRDO:Campaigns.BeamspotSplitMC23e' --digiSteeringConf StandardSignalOnlyTruth"
   PU_RECO+=" --preExec 'HITtoRDO:import sys; sys.path.insert(0, \"${REPO}/atlas/python\"); from MultiDetPileup import random_mu; random_mu(flags, seed=${SEED})'"

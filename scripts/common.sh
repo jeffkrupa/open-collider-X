@@ -62,12 +62,56 @@ pool_files() {
   if [ -s "$1/${rel}" ]; then echo "$1/${rel}"; return 0; fi
   for f in "$1"/*/"${rel}"; do [ -e "$f" ] && echo "$f"; done | LC_ALL=C sort
 }
+# pool_counts <pool dir> <atlas|cms>: "<events> <files> <files not in a manifest> <events of the largest file>" of that
+# detector's pool files (pool_files), from the manifests that pileup/pool_manifest.py writes, <pool>/pool_manifest.txt and
+# <pool>/*/pool_manifest.txt (lines "<detector> <events> <bytes> <path relative to the manifest's directory>"). No ROOT file
+# is opened. A file whose size is not the one of its line (rewritten since) counts as not in a manifest.
+pool_counts() {
+  local files m; files="$(pool_files "$1" "$2")"
+  [ -n "${files}" ] || { echo "0 0 0 0"; return 0; }
+  { for m in "$1/pool_manifest.txt" "$1"/*/pool_manifest.txt; do [ -f "${m}" ] && echo "M ${m}"; done
+    echo "${files}" | xargs stat -L -c 'F %n %s'; } | awk -v det="$2" '
+    $1 == "M" { d = $2; sub(/\/[^\/]*$/, "", d)
+                while ((getline line < $2) > 0) { if (split(line, a, " ") >= 4 && a[1] == det) { ev[d "/" a[4]] = a[2]; by[d "/" a[4]] = a[3] } }
+                close($2); next }
+    $1 == "F" { nf++; if (($2 in ev) && by[$2] == $3) { tot += ev[$2]; if (ev[$2] + 0 > mx) mx = ev[$2] + 0 } else unk++ }
+    END { printf "%d %d %d %d\n", tot, nf, unk, mx }'
+}
+# check_pool_floor <tag> <pool dir> <atlas|cms>: the size limits of a pileup pool, from its manifests (pool_counts), before
+# anything runs (check_pileup; atlas/run_atlas.sh and cms/run_cms.sh check again):
+#   ATLAS  MULTIDET_PILEUP_MIN_POOL=<n>     at least n events (a signal event at mu 98.5 reads 39 x 98.5 = 3,842 pool events on
+#                                           average; with fewer in the pool, the events of a job share pool events)
+#   CMS    CMS_PILEUP_MIN_POOL=<n>          at least n events
+#          CMS_PILEUP_MAX_FILE_EVENTS=<n>   at most n events in any one file (the CMS mixer reads the events of a file together:
+#                                           signal events that pick the same file share its pileup; pileup/split_cms_pool.sh)
+# Empty or 0: no such check. If a pool file has no manifest line (or a stale one): a warning, that detector's limits are not
+# checked, the job goes on (a manifest for such a pool: pileup/pool_manifest.sh <pool dir>). Prints nothing when nothing is
+# checked or all is well; returns 1, with the reason, when a limit is not met or a value is not a number.
+check_pool_floor() {
+  local tag="$1" pool="$2" det="$3" names n v floor maxf=0 ev nf unk mx
+  names=MULTIDET_PILEUP_MIN_POOL; [ "${det}" = cms ] && names="CMS_PILEUP_MIN_POOL CMS_PILEUP_MAX_FILE_EVENTS"
+  for n in ${names}; do v="${!n:-}"; case "${v}" in *[!0-9]*) echo "[${tag}] ${n}='${v}': empty or 0 (no check), or a number of events"; return 1;; esac; done
+  if [ "${det}" = atlas ]; then floor=$(( 10#${MULTIDET_PILEUP_MIN_POOL:-0} ))
+  else floor=$(( 10#${CMS_PILEUP_MIN_POOL:-0} )); maxf=$(( 10#${CMS_PILEUP_MAX_FILE_EVENTS:-0} )); fi
+  [ "${floor}" != 0 ] || [ "${maxf}" != 0 ] || return 0
+  read -r ev nf unk mx <<< "$(pool_counts "${pool}" "${det}")"
+  if [ "${unk}" != 0 ]; then
+    echo "[${tag}] warning: ${unk} of ${nf} ${det} pool file(s) of ${pool} are not in a pool_manifest.txt (or have changed since): ${names// / and } not checked. A manifest for this pool: pileup/pool_manifest.sh ${pool}"
+    return 0
+  fi
+  n="${names%% *}"
+  [ "${floor}" = 0 ] || [ "${ev}" -ge "${floor}" ] || {
+    echo "[${tag}] MULTIDET_PILEUP=1: the ${det} pool ${pool} holds ${ev} events (pool_manifest.txt), fewer than ${n}=${floor}; ${n}=0 for a test with a small pool"; return 1; }
+  [ "${maxf}" = 0 ] || [ "${mx}" -le "${maxf}" ] || {
+    echo "[${tag}] MULTIDET_PILEUP=1: a cms pool file of ${pool} holds ${mx} events, more than CMS_PILEUP_MAX_FILE_EVENTS=${maxf}: the CMS mixer reads the events of a file together, so signal events that pick the same file share its pileup. Files of 3: pileup/split_cms_pool.sh ${pool} <new pool dir> 3; CMS_PILEUP_MAX_FILE_EVENTS=0 for a test"; return 1; }
+  return 0
+}
 # check_pileup <tag> [<steps>]: the pileup settings of a job, checked before anything runs (run_all.sh before the generator,
 # condor/job.sh and containers/run3/entrypoint.sh before the job starts): MULTIDET_PILEUP is 0 or 1, and with 1, for the
 # detectors among <steps> (default "gen atlas cms") whose chain will mix (atlas without ATLAS_STOP_AFTER=sim, cms without
 # CMS_STOP_AFTER=sim): MULTIDET_PILEUP_POOL is a readable directory, it holds that detector's pool files (pool_files), none
-# empty or unreadable, only A-Za-z0-9_./+=- in their paths, and CMS_NTHREADS is at most 64. The detector scripts make
-# their own checks as well. Prints the reason and returns 1 when a setting is refused; prints nothing when all is well.
+# empty or unreadable, only A-Za-z0-9_./+=- in their paths, the pool's size limits if set (check_pool_floor), and
+# CMS_NTHREADS is at most 64. The detector scripts make their own checks as well. Prints the reason and returns 1 when a setting is refused; prints nothing when all is well.
 check_pileup() {
   local tag="$1" steps=" ${2-gen atlas cms} " dets="" d pool files f
   case "${MULTIDET_PILEUP}" in 0|1) ;; *) echo "[${tag}] MULTIDET_PILEUP='${MULTIDET_PILEUP}': 0 (no pileup) or 1 (pileup)"; return 1;; esac
@@ -86,6 +130,7 @@ check_pileup() {
       check_pool_paths "${tag}" "${f}" || return 1
       [ -s "${f}" ] && [ -r "${f}" ] || { echo "[${tag}] MULTIDET_PILEUP=1: ${d} pool file ${f} is empty or cannot be read"; return 1; }
     done <<< "${files}"
+    check_pool_floor "${tag}" "${pool}" "${d}" || return 1
   done
   if [[ " ${dets} " == *" cms "* ]] && [ -n "${CMS_NTHREADS:-}" ]; then
     case "${CMS_NTHREADS}" in *[!0-9]*) echo "[${tag}] CMS_NTHREADS='${CMS_NTHREADS}': a positive integer"; return 1;; esac
