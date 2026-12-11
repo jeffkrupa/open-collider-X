@@ -13,7 +13,11 @@ Output, tree "pileup", one entry per signal event (in the order of the RDO files
   event, run, lumiBlock, bcid       of the signal event as digitised (lumi block and bcid are set by the digitisation)
   lumiBlock_sim                     its lumi block in the signal HITS file (the simulation's beam-spot interval is lumiBlock_sim / 1000,
                                     the digitisation's lumiBlock / 1000; they differ for events near the boundaries of the four
-                                    sub-jobs when the HITS file is not in the order the simulation numbered its lumi blocks)
+                                    sub-jobs when the HITS file is not in the order the simulation numbered its lumi blocks).
+                                    The digitisation takes the events in HITS order: the sub-job, the pool events and the mu of
+                                    an event follow from its position there. With more than 1 simulation thread that order
+                                    depends on the threads' timing, so a repeat of the job (same seed) gives the same values to
+                                    other events; with 1 thread a repeat is identical
   mu, mu_actual                     averageInteractionsPerCrossing (the value sampled from the campaign profile for this event's
                                     lumi block) and actualInteractionsPerCrossing; both are also in AOD and DAOD_PHYSLITE
   mixture_lo, mixture_hi            pileUpMixtureID (a hash of the sub-event list made by the digitisation, kept in the AOD)
@@ -41,7 +45,8 @@ Checks:
           slice of the profile that the release assigns to this job number, number of events and split
   pool    (with --hits and --pool) every sub-job read the pool in sequence, from the start position that
           atlas/python/MultiDetPileup.py sets for this seed, each signal event taking the next n_pileup pool events in the
-          order of the signal HITS file. If this holds, (pool file list, seed, number of events) reproduce the choice.
+          order of the signal HITS file. If this holds, (pool file list, seed, number of events, order of the signal HITS
+          file) reproduce the choice; the HITS order is not fixed by the seed when the simulation ran with several threads.
 """
 import argparse, array, os, sys
 import ROOT

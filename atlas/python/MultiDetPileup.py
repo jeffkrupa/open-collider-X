@@ -25,8 +25,13 @@ Control/PileUpComps/src/{PileUpEventLoopMgr,BkgStreamsCache,ArrayBM}.cxx, Contro
 
 Also set: PileUpEventLoopMgr.AllowSerialAndMPToDiffer = False (default of setup(); the release's own reproducibility test
 does the same). A worker process that skips signal events then steps through the pool exactly as a serial job does, so the
-pool events of a signal event do not depend on which worker took which event: (pool file list, seed, number of events) fix
-the choice, and atlas/pileup_record.py writes it down and checks it. Measured cost against the release default (16 events,
+pool events of a signal event do not depend on which worker took which event. They, and the event's mu (random_mu below),
+depend on the event's POSITION in its sub-job, that is on the order of the events in the signal HITS file: what fixes the
+ATLAS pileup of an event is (seed, pool file list, number of events, order of HITS.pool.root), and atlas/pileup_record.py
+writes it down and checks it against that order. The order of HITS is the order in which the simulation wrote the events:
+with ATLAS_NTHREADS > 1 it depends on the threads' timing and changes from run to run, so a repeat of a job (same seed)
+gives out the same pileup and mu values but not to the same events. With 1 thread a repeat is identical (two runs of seed
+150000, 8 events, 1 thread, lxplus950, 2026-12-11: review_pileup2 s1 = s2). Measured cost against the release default (16 events,
 4 workers, 2026-12-10): 3% more CPU and wall time; with the default the pool events of 14 of 16 signal events were others
 than a serial job's.
 
@@ -59,6 +64,18 @@ same mu values. The seed used here is mu_seed(seed, sub-job) = 4 * seed + sub-jo
 draw and checks the sampled mu against it. The four sub-jobs hold 22, 22, 22 and 34% of the profile and of the events, so
 a job follows the profile when its events split that way (from 50 events on; 4 or 8 events split 25% each: mean 54.9
 expected, not 54.1).
+
+Order of the mu values (mu_order). The release returns the drawn rows sorted by (run, start time), which in this profile is
+rising mu, and the event-ID modifier (EvtIdModifierSvc, filled from that list by AthenaKernel/EventIdOverrideConfig) gives
+event k of a sub-job the row (k + events skipped) modulo the list: mu rose with the position of the event in sub-jobs 0 to
+2 (Spearman +0.999; the first 10 events of a 200-event job had mean mu 37.6 against 54.1) and, rotated by the 132 skipped
+events, in sub-job 3 (+0.667). random_mu now hands the rows over in an order drawn from (seed, sub-job). The values are
+the same (the same multiset: same mean and shape); which event gets which value changes. Nothing in the release depends on
+the order of the list (Athena 25.0.72: the modifier maps an index through cumulative counts; LumiProfileSvc keeps a map;
+the run and lumi-block ranges and maxNevtsPerXing take min / max). Measured with the release's own functions (1,000 seeds
+x 200 events, 2026-12-11, lxplus988): Spearman(position, mu) -0.0003 to +0.0036 (+- 0.005) in the four sub-jobs. A
+sub-job's events still all come from its own part of the profile (sub-job 3, the last 34% of a job, has mean mu about 48,
+the others about 57).
 """
 import math, random
 
@@ -84,6 +101,14 @@ def mu_seed(seed, step):
     return 4 * int(seed) + max(int(step), 0)
 
 
+def mu_order(seed, step, n):
+    """the order in which sub-job `step` of the job `seed` hands its n drawn rows (mu values) to its events: a permutation of
+    0..n-1 drawn from (seed, step). The release returns the drawn rows sorted by (run, start time), which is rising mu, and the
+    digitisation gives them to the events in their order in the HITS file: without this permutation mu would rise with the
+    position of the event inside every sub-job (see the top)."""
+    out = list(range(int(n))); random.Random(f"MultiDetPileup mu order {int(seed)} {int(step)}").shuffle(out); return out
+
+
 def random_mu(flags, seed):
     """preExec of the digitisation: the mu of every event is drawn at random from the campaign profile (see the top)"""
     import RunDependentSimComps.PileUpUtils as utils
@@ -97,9 +122,11 @@ def random_mu(flags, seed):
         def sample_seeded(jobnumber, task, maxEvents, totalEvents, skipEvents, sequentialEventNumbers=False):
             if sequentialEventNumbers:   # the release would number the events from the number it seeds with
                 raise RuntimeError("MultiDetPileup.random_mu: not with Digitization.PU.ForceSequentialEventNumbers")
-            log.info("mu of %d events drawn at random from %d rows (%d events) of the profile, seed %d (job seed %d, sub-job %d)",
+            log.info("mu of %d events drawn at random from %d rows (%d events) of the profile, seed %d (job seed %d, sub-job %d); "
+                     "handed to the events in an order drawn for this sub-job (mu_order), not in rising mu",
                      maxEvents, len(task), sum(x["evts"] for x in task), mu_seed(seed, step), seed, step)
-            return sample(jobnumber=mu_seed(seed, step), task=task, maxEvents=maxEvents, totalEvents=totalEvents, skipEvents=skipEvents)
+            rows = sample(jobnumber=mu_seed(seed, step), task=task, maxEvents=maxEvents, totalEvents=totalEvents, skipEvents=skipEvents)
+            return [rows[i] for i in mu_order(seed, step, len(rows))]
 
         task_iterator.getRandomlySampledRunLumiInfoFragment = sample_seeded   # generatePileUpProfile imports it when called
         try: return generate(flags, profile, **dict(kw, randomMuSampling=True))

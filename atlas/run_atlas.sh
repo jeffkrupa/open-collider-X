@@ -24,7 +24,7 @@ ATLAS_SIMULATOR="${ATLAS_SIMULATOR:-FullG4MT_QS}"
 ATLAS_SIM_PREINCLUDE="${ATLAS_SIM_PREINCLUDE:-Campaigns.MC23eSimulationMultipleIoV}"
 ATLAS_RECO_PREINCLUDE="${ATLAS_RECO_PREINCLUDE:-$([ "${MULTIDET_PILEUP}" = 1 ] && [ "${ATLAS_STOP_AFTER:-}" != sim ] && echo Campaigns.MC23e || echo Campaigns.MC23eNoPileUp)}"   # MULTIDET_PILEUP: below
 ATLAS_ECM_GEV="${ATLAS_ECM_GEV:-13600}"
-ATLAS_NTHREADS="${ATLAS_NTHREADS:-4}"   # AthenaMT for Sim_tf/Reco_tf; output is identical to 1 thread (verified), sim wall time 2.4x faster
+ATLAS_NTHREADS="${ATLAS_NTHREADS:-4}"   # AthenaMT for Sim_tf/Reco_tf; output is identical to 1 thread (verified, without pileup), sim wall time 2.4x faster. With MULTIDET_PILEUP=1 not event by event: the order of HITS (thread timing) decides which event gets which pileup and mu (below)
 ATLAS_GEN_JOBCONFIG="${ATLAS_GEN_JOBCONFIG:-999002}"         # atlas/jobconfig/<DSID>: 999002 Pythia processes, 999003 particle gun (run_all.sh picks it for gun_* cards)
 ATLAS_DERIV_FORMATS="${ATLAS_DERIV_FORMATS:-PHYSLITE}"         # add FTAG1 for the official flavour-tagging format (post-overlap-removal FlowElements)
 ATLAS_EXTRA_CONTENT="${ATLAS_EXTRA_CONTENT:-pflow jetinputs cssk jetlinks elelh truth tracks clusters}"   # constituent-level content added to DAOD_PHYSLITE (atlas/python/MultiDetPHYSLITE.py); "" = plain PHYSLITE
@@ -75,7 +75,12 @@ STOP_AFTER_SIM=""   # text appended after the Sim_tf line of atlas_chain.sh ($'.
 #                               digitisation): the mu values of one job are a random sample of the profile. (The release's
 #                               default, slices of the profile by --jobNumber, gives one 200-event job a mean mu of 51.9 to 54.9
 #                               and an sd of 5 to 35, and the profile only to 20 consecutive job numbers together.) 98.5 is
-#                               the profile's highest mu.
+#                               the profile's highest mu. The drawn values are handed to the events of a sub-job in an order
+#                               drawn from <seed> and the sub-job (MultiDetPileup.mu_order): the release's order is rising mu.
+#   reproducibility             what fixes the pileup and the mu of an event is (<seed>, the pool file list, the number of events,
+#                               the order of the events in HITS.pool.root). With ATLAS_NTHREADS > 1 that order follows the
+#                               simulation threads' timing: a repeat gives the same values to other events. With 1 thread a
+#                               repeat is identical.
 #   beam spot                   the digitisation runs as four sub-jobs, one per beam-spot interval of the simulation (--splitConfig,
 #                               same event fractions as the simulation preset from 50 events on); all four use the one pool.
 #   per job                     atlas/python/MultiDetPileup.py (postExec of the digitisation) makes the start position in the

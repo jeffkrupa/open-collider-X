@@ -112,6 +112,41 @@ class Pieces(unittest.TestCase):
         self.assertEqual(uniform_start(7, 1, 10000), uniform_start(7, 1, 10000))
 
 
+class MuOrder(unittest.TestCase):
+    def test_permutation_known_and_distinct(self):
+        o = M.mu_order(150000, 0, 44)
+        self.assertEqual(sorted(o), list(range(44))); self.assertEqual(o, M.mu_order(150000, 0, 44))
+        self.assertEqual(o[:10], [12, 27, 1, 25, 26, 21, 11, 42, 18, 41])     # as measured on 2026-12-11: a change reorders every job's mu
+        self.assertEqual(len({tuple(M.mu_order(s, k, 44)) for s in (150000, 150001) for k in range(4)}), 8)
+        self.assertEqual(M.mu_order(7, 3, 0), []); self.assertEqual(M.mu_order(7, 3, 1), [0])
+
+    def test_random_mu_hands_over_the_rows_in_that_order(self):
+        """random_mu with stand-ins for the two release modules it wraps: the rows the release draws (rising mu) come back as the
+        same rows, in mu_order(seed, sub-job)"""
+        import types
+        rows = [{"mu": float(m), "evts": 1} for m in range(10, 54)]                          # 44 rows, rising, as the release returns them
+        utils = types.ModuleType("RunDependentSimComps.PileUpUtils"); it = types.ModuleType("RunDependentSimComps.RunDependentMCTaskIterator")
+        seen = {}
+        it.getRandomlySampledRunLumiInfoFragment = lambda **kw: seen.setdefault("kw", kw) and list(rows)
+        def generate(flags, profile, **kw):
+            seen["random"] = kw.get("randomMuSampling")
+            return it.getRandomlySampledRunLumiInfoFragment(jobnumber=1, task=rows, maxEvents=44, totalEvents=200, skipEvents=0)
+        utils.generatePileUpProfile = generate
+        pkg = types.ModuleType("RunDependentSimComps"); pkg.PileUpUtils, pkg.RunDependentMCTaskIterator = utils, it
+        saved = {k: sys.modules.get(k) for k in ("RunDependentSimComps", utils.__name__, it.__name__)}
+        sys.modules.update({"RunDependentSimComps": pkg, utils.__name__: utils, it.__name__: it})
+        try:
+            M.random_mu(None, seed=150000)
+            got = utils.generatePileUpProfile(NS(ExecutorSplitting=NS(Step=2, TotalSteps=4)), "profile")
+        finally:
+            for k, v in saved.items():
+                if v is None: sys.modules.pop(k, None)
+                else: sys.modules[k] = v
+        self.assertTrue(seen["random"]); self.assertEqual(seen["kw"]["jobnumber"], M.mu_seed(150000, 2))
+        self.assertEqual(got, [rows[i] for i in M.mu_order(150000, 2, 44)]); self.assertEqual(sorted(r["mu"] for r in got), [r["mu"] for r in rows])
+        self.assertEqual(it.getRandomlySampledRunLumiInfoFragment.__name__, "<lambda>")      # the release function is put back
+
+
 class Plan(unittest.TestCase):
     counts = [25] * 20; flat = [(f, e) for f in range(20) for e in range(25)]
 
