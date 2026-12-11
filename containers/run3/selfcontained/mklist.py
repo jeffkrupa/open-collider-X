@@ -33,6 +33,9 @@ Output in OUTDIR (default /tmp/$USER/ocx-lists/out), all paths absolute /cvmfs/.
   layers.txt           layer names in build order
   dirs_whole.txt       TSV layer, dir, rule, regular, symlinks, dirs, bytes, how   (build: recursive tar of each dir)
   dirs_siblings.txt    TSV layer, dir, rule, ...                                   (build: the direct children of each dir)
+  dirs_traced_only.txt TSV per siblings directory above --sibling-gb: what is directly inside it and what of that the jobs
+                       touched (report only: such a directory is NOT a row of dirs_siblings.txt; its traced files are
+                       list entries)
   dirs_listed.txt      TSV per directory of rule listed-by-job: entries it has, entries added, bytes added (report only)
   listed_added.txt     TSV kind, path: the list entries that exist only by rule listed-by-job (report only)
   excludes.txt         the prefixes left out (build: tar --exclude, check.sh -X); `# reason` lines are comments
@@ -45,7 +48,8 @@ Output in OUTDIR (default /tmp/$USER/ocx-lists/out), all paths absolute /cvmfs/.
 What this script reads on CVMFS: explicit traced paths (lstat/readlink, cached with --cache); ONCE each directory that the
 traced job itself opened as a directory (rule listed-by-job; one lstat per file added, no descent); for the whole/sibling
 directories `attr -q -g catalog_counters <dir>` (one lookup per directory; "unknown" when the directory has no catalog of its
-own); and the directories of the rules that are MEASURED (measure=True in RULES: the Geant4 data sets a job opened and Pythia's
+own and --sizes does not give it); ONCE each directory of a siblings rule, with one lstat per file directly inside it (its
+size, for the limit --sibling-gb; not with --sibling-gb 0); and the directories of the rules that are MEASURED (measure=True in RULES: the Geant4 data sets a job opened and Pythia's
 directory of parton-density files, a few small trees; or --measure RULE, which needs the user's consent for that rule): those
 are read whole, nothing outside them. Every
 other recursive read happens only in build.sh, after the user has confirmed.
@@ -65,10 +69,17 @@ import argparse, collections, gzip, hashlib, itertools, json, os, pickle, re, st
 #   whole-small: whole if the directory has a catalog of its own and it is smaller than --small-gb; else traced files only
 #                (names in traced_only are never whole: too big to be worth it)
 #   siblings   : the direct children (files, symlinks) of the directory that holds the traced file (regex group 1 = that
-#                directory is dirname(path); the regex must match for the rule to apply)
+#                directory is dirname(path); the regex must match for the rule to apply). The directory is read once and
+#                each file directly inside gets one lstat: that sum is its size. A directory with MORE than --sibling-gb
+#                (default 1 GB) directly inside is not taken this way: only its traced files are listed, and summary.txt
+#                and dirs_traced_only.txt say what is left out (one calibration directory holds 58 GB of maps, of which
+#                every traced job reads the same 13 files). --sibling-gb 0: no limit, nothing read, sizes "unknown".
 #   pydir      : the top-level python package directory that holds the traced file (regex group 1)
 # bound=True : if the directory has no catalog of its own, use the size of the catalog above it as an upper bound (releases
 #              whose platform directories share one catalog); otherwise "unknown" and 0 in the caps.
+# --sizes FILE: sizes measured elsewhere (for example from the rows of the CernVM-FS catalog that holds the directory) for
+#              directories without a catalog of their own; used before the upper bound and before "unknown". Each row names
+#              its source; dirs_whole.txt and dirs_siblings.txt carry it in their last column.
 # measure=True (or --measure RULE): if the directory has no catalog of its own, its size is MEASURED: the directory is read
 #              (and for a whole rule every directory below it, never anything outside it) and each file gets one lstat.
 #              Only for rules whose directories are small, known trees; all other sizes stay "unknown".
@@ -534,6 +545,10 @@ def main():
     ap.add_argument("--max-named", type=int, default=3, help="cap on named release directories taken whole (Athena, AthenaExternals, CMSSW), default 3")
     ap.add_argument("--layer-gb", type=float, default=8.5, help="warn when a layer is larger (default 8.5)")
     ap.add_argument("--small-gb", type=float, default=1.0, help="whole-small rule: packages below this size are taken whole (default 1)")
+    ap.add_argument("--sibling-gb", type=float, default=1.0, help="siblings rules: a directory with more than this directly inside is taken by its traced files only and reported "
+                    "(default 1); the directories of these rules are read once, one lstat per file. 0: no limit, nothing read")
+    ap.add_argument("--sizes", action="append", default=[], metavar="FILE", help="TSV dir, regular files, symlinks, dirs, bytes, source: sizes measured elsewhere for directories "
+                    "without a catalog of their own (whole directory: everything below it; siblings directory: what is directly inside). Repeatable")
     ap.add_argument("--cache", default="/tmp/%s/ocx-lists/statcache.json" % os.environ.get("USER", "user"), help="lstat/readlink/counters cache (reused between runs); parsed traces are cached next to it in parsed/")
     ap.add_argument("--no-parse-cache", action="store_true", help="read every trace again")
     ap.add_argument("--offline", action="store_true", help="no file system lookup at all: answer from --cache only (tests)")
@@ -561,6 +576,15 @@ def main():
         with open(a.cache + ".tmp", "w") as fh: json.dump(lcache, fh)
         os.replace(a.cache + ".tmp", a.cache)
         lcache.pop("__counters__", None); lcache.pop("__ls__", None)
+
+    given = {}                                         # --sizes: dir -> (regular, symlinks, dirs, bytes, source)
+    for f in a.sizes:
+        try: rows = [l.rstrip("\n").split("\t") for l in open(f) if l.strip() and not l.startswith("#")]
+        except OSError as e: print(f"mklist.py: cannot read {f}: {e}", file=sys.stderr); return 2
+        for x in rows:
+            if len(x) < 6 or not x[0].startswith("/cvmfs/") or not all(v.isdigit() for v in x[1:5]):
+                print(f"mklist.py: {f}: not 'dir, regular, symlinks, dirs, bytes, source': {x}", file=sys.stderr); return 2
+            given[x[0].rstrip("/")] = (int(x[1]), int(x[2]), int(x[3]), int(x[4]), x[5])
 
     if a.explain:
         for p in a.traces:
@@ -714,9 +738,23 @@ def main():
                 stats["measured_dirs"] += 1; stats["measured_reads"] += m["reads"]
                 return dict(regular=m["regular"], symlink=m["symlink"], dirs=m["dirs"], bytes=m["bytes"],
                             how=f"measured ({m['reads']} directory read{'s' if m['reads'] != 1 else ''}, one lstat per file)")
+        if d in given:
+            g = given[d]
+            return dict(regular=g[0], symlink=g[1], dirs=g[2], bytes=g[3], how=f"given (--sizes): {g[4]}")
         if c and r and r.get("bound"):
             return dict(regular=c["regular"], symlink=c["symlink"], dirs=c["dirs"], bytes=c["bytes"], how=f"upper bound (catalog {c['mount']}, all platforms)")
         return dict(regular=None, symlink=None, dirs=None, bytes=None, how="unknown")
+    def sib_size(d, rule):
+        """What is directly inside a siblings directory (what build.sh copies of it): read once, one lstat per file; else the
+        row of --sizes; else as before (the catalog of the subtree, which is not the size of the children, or unknown)."""
+        if a.sibling_gb > 0:
+            m = measure(d, False)
+            if m: return dict(regular=m["regular"], symlink=m["symlink"], dirs=m["dirs"], bytes=m["bytes"], how="measured (1 directory read, one lstat per file): what is directly inside")
+            if d in given:
+                g = given[d]
+                return dict(regular=g[0], symlink=g[1], dirs=g[2], bytes=g[3], how=f"given (--sizes): {g[4]}")
+        return dir_size(d, None, rule=rule, recursive=False)
+    def children_known(s): return s["how"].startswith("measured") or s["how"].startswith("given")
     for d, (ly, name, r) in list(ext_pending.items()):
         s = dir_size(d, None)
         if s["how"] == "exact" and s["bytes"] < a.small_gb * 1e9: wholes.setdefault(d, (ly, name, r))
@@ -735,7 +773,12 @@ def main():
     for d in [d for d in wholes if inside_whole(d, strict=True)]: del wholes[d]
     for d in [d for d in sibs if inside_whole(d)]: del sibs[d]
     whole_info = {d: dir_size(d, r) for d, (ly, n, r) in wholes.items()}
-    sib_info = {d: dir_size(d, None, rule=sibs[d][1], recursive=False) for d in sibs}
+    sib_info = {d: sib_size(d, sibs[d][1]) for d in sibs}
+    # a siblings directory with more than --sibling-gb directly inside: its traced files only (they stay list entries)
+    sib_over = {}
+    if a.sibling_gb > 0:
+        for d in [d for d in sibs if children_known(sib_info[d]) and sib_info[d]["bytes"] > a.sibling_gb * 1e9]:
+            sib_over[d] = sibs.pop(d) + (sib_info.pop(d),)
     save()
 
     # drop entries covered by a whole dir (anything inside) or a sibling dir (direct non-directory children)
@@ -768,7 +811,7 @@ def main():
                 if q in entries or excluded(q): continue
                 if k == "d":
                     if q in wholes or q in sibs: continue
-                elif real in sibs: continue
+                elif real in sibs or real in sib_over: continue
                 if k == "f":
                     rec = W.lst(q)
                     if not rec or rec[0] != "f": continue
@@ -802,9 +845,23 @@ def main():
         else:
             w["bytes"] += s["bytes"]; w["files"] += s["regular"] or 0
             if s["how"].startswith("upper"): w["bound"] += s["bytes"]
-    for d, (ly, nm) in sibs.items():      # the catalog of a sibling dir covers its whole subtree, not only the children: never counted
-        wsum[ly]["n"] += 1; wsum[ly]["unknown"] += 1
-        if sib_info[d]["bytes"] is not None: sib_info[d]["how"] = "catalog of the subtree (upper bound for the children, not counted)"
+    for d, (ly, nm) in sibs.items():
+        s = sib_info[d]; w = wsum[ly]; w["n"] += 1
+        if children_known(s): w["bytes"] += s["bytes"]; w["files"] += s["regular"]; continue
+        w["unknown"] += 1                 # the catalog of a sibling dir covers its whole subtree, not only the children: never counted
+        if s["bytes"] is not None: s["how"] = "catalog of the subtree (upper bound for the children, not counted)"
+    over_rows = []                        # directories above --sibling-gb: what is inside, what of it is listed (the traced files)
+    for d, (ly, nm, s) in sorted(sib_over.items()):
+        t = collections.Counter()
+        for q, (k, _) in entries.items():
+            if k == "d" or os.path.dirname(q) != d: continue
+            if k == "l": t["links"] += 1
+            else: t["files"] += 1; t["bytes"] += (W.lst(q) or [0, 0])[1]
+        over_rows.append((ly, d, nm, s["regular"], s["symlink"], s["dirs"], s["bytes"], t["files"], t["links"], t["bytes"], "yes" if d in listed else "no", s["how"]))
+    how_n, how_b = collections.Counter(), collections.Counter()
+    for s in list(whole_info.values()) + list(sib_info.values()):
+        k = s["how"].split(" (")[0].split(":")[0]
+        how_n[k] += 1; how_b[k] += s["bytes"] or 0
     named = [d for d, (ly, nm, r) in wholes.items() if r.get("named") and r["mode"] == "whole"]
     counted = [d for d, (ly, nm, r) in wholes.items() if not r.get("named")] + list(sibs)
 
@@ -839,6 +896,15 @@ def main():
           f"{lsum['new_d']} directory entries (in the counts above; dirs_listed.txt, listed_added.txt); directory reads this run {W.nlist}")
     if stats["measured_dirs"]:
         P(f"measured by reading them (rules {', '.join(sorted(measured))}): {stats['measured_dirs']} directories, {stats['measured_reads']} directory reads in all (cached)")
+    P("sizes of the whole/sibling directories, by source: " + "; ".join(f"{k}: {how_n[k]} directories, {how_b[k]/1e9:.3f} GB" for k in sorted(how_n))
+      + (f" (given = --sizes {', '.join(a.sizes)}; each row's source is in the last column of dirs_whole.txt)" if a.sizes else ""))
+    if a.sibling_gb > 0:
+        P(f"siblings directories with more than {a.sibling_gb:g} GB directly inside (--sibling-gb): {len(over_rows)}, taken by their traced files only "
+          f"(not in dirs_siblings.txt; see dirs_traced_only.txt); left out: {sum(r[3] - r[7] for r in over_rows)} files, {sum(r[6] - r[9] for r in over_rows)/1e9:.3f} GB")
+        for r in over_rows:
+            P(f"  {r[1]}: {r[3]} files, {r[4]} links, {r[6]/1e9:.3f} GB directly inside; listed (traced): {r[7]} files, {r[8]} links, {r[9]/1e9:.3f} GB"
+              + ("; a job opened it as a directory: its listing in the image is shorter" if r[10] == "yes" else ""))
+    else: P("siblings directories: no limit (--sibling-gb 0), not read")
     if excl_report:
         P("left out (chains dropped; files and bytes = distinct real files not wanted through another path):")
         for x, why in excl:
@@ -873,6 +939,9 @@ def main():
         for d in sorted(sibs, key=lambda d: (layers.index(sibs[d][0]), d)):
             ly, nm = sibs[d]; s = sib_info[d]
             f.write(f"{ly}\t{d}\t{nm}\t{fmt(s['regular'])}\t{fmt(s['symlink'])}\t{fmt(s['dirs'])}\t{fmt(s['bytes'])}\t{s['how']}\n")
+    with open(od("dirs_traced_only.txt"), "w") as f:
+        f.write("# layer\tdir (siblings rule, above --sibling-gb: traced files only)\trule\tregular\tsymlinks\tdirs\tbytes\ttraced regular\ttraced symlinks\ttraced bytes\topened as a directory by a job\tsize\n")
+        for r in over_rows: f.write("\t".join(str(v) for v in r) + "\n")
     with open(od("dirs_listed.txt"), "w", errors="surrogateescape") as f:
         f.write("# layer\tdir (opened as a directory by the job, not inside a whole directory)\tfiles\tsymlinks\tdirs\tadded files\tadded symlinks\tadded dirs\tadded bytes\tfirst input\n")
         for d in sorted(listed, key=lambda d: (-listed[d][2]["bytes"], d)):

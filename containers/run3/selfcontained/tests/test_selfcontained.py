@@ -377,11 +377,95 @@ class EndToEnd(unittest.TestCase):
             self.assertIn(f"{G}/G4NDL", L)                                              # the directory entry, nothing in it
             self.assertFalse([p for p in L if "big.z" in p or "PhotonEvaporation/" in p])    # inside the whole directory: not listed singly
             s = [l.split("\t") for l in rd(f"{out}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
-            self.assertEqual([(x[1], x[6]) for x in s], [(X, "unknown")])              # not measured unless asked
-            r, out2 = self.run_mklist(T, [t], "--measure", "atlas-groupdata-releasedata", more=more)
+            self.assertEqual([(x[1], x[3], x[5], x[6]) for x in s], [(X, "2", "1", "1030")])  # read once: what is directly inside
+            r, out0 = self.run_mklist(T, [t], "--sibling-gb", "0", more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            s = [l.split("\t") for l in rd(f"{out0}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([(x[1], x[6]) for x in s], [(X, "unknown")])              # no limit: not read unless asked
+            r, out2 = self.run_mklist(T, [t], "--sibling-gb", "0", "--measure", "atlas-groupdata-releasedata", more=more)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             s = [l.split("\t") for l in rd(f"{out2}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
             self.assertEqual([(x[1], x[3], x[5], x[6]) for x in s], [(X, "2", "1", "1030")])  # file.root 1000 + other.root 30; subdir not entered
+
+    def test_siblings_directory_above_the_limit(self):
+        """A siblings directory with MORE than --sibling-gb (default 1 GB) directly inside is taken by its traced files only and
+        reported; one exactly at the limit and one below are taken as before, with their measured size (no "unknown"). A job
+        that listed the big directory does not bring its files back. --sibling-gb 0 is the rule without limit."""
+        G = "/cvmfs/atlas.cern.ch/repo/sw/database/GroupData"
+        A, B, C = f"{G}/Big", f"{G}/Small", f"{G}/AtLimit"
+        more = fake_cache(files=[(f"{A}/used.root", 600_000_000), (f"{A}/unused.root", 400_000_001), (f"{A}/sub/deep.root", 5),
+                                 (f"{B}/used.txt", 10), (f"{B}/other.txt", 20),
+                                 (f"{C}/used.root", 600_000_000), (f"{C}/other.root", 400_000_000)],
+                          links=[(f"{A}/alias", "used.root")], start=9000)
+        more["__ls__"] = {A: [["alias", "l"], ["sub", "d"], ["unused.root", "f"], ["used.root", "f"]],
+                          B: [["other.txt", "f"], ["used.txt", "f"]], C: [["other.root", "f"], ["used.root", "f"]]}
+        rows = lambda out, n: [l.split("\t") for l in rd(f"{out}/{n}").splitlines() if not l.startswith("#")]
+        with tempfile.TemporaryDirectory() as T:
+            t = f"{T}/t.out"
+            wr(t, f'''1 openat(AT_FDCWD</tmp/w>, "{A}/used.root", O_RDONLY) = 3<{A}/used.root>
+1 openat(AT_FDCWD</tmp/w>, "{A}", O_RDONLY|O_NONBLOCK|O_CLOEXEC|O_DIRECTORY) = 4<{A}>
+1 openat(AT_FDCWD</tmp/w>, "{B}/used.txt", O_RDONLY) = 3<{B}/used.txt>
+1 openat(AT_FDCWD</tmp/w>, "{C}/used.root", O_RDONLY) = 3<{C}/used.root>
+''')
+            r, out = self.run_mklist(T, [t], more=more)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # below and exactly at the limit: direct children, sizes measured (1 GB = 1e9 bytes is not above 1 GB)
+            sib = rows(out, "dirs_siblings.txt")
+            self.assertEqual([(x[1], x[3], x[6]) for x in sib], [(C, "2", "1000000000"), (B, "2", "30")])
+            self.assertTrue(all(x[7].startswith("measured (1 directory read") for x in sib), sib)
+            # above: not a siblings directory; what is inside against what is listed
+            self.assertEqual([x[1:11] for x in rows(out, "dirs_traced_only.txt")],
+                             [[A, "atlas-groupdata-releasedata", "2", "1", "1", "1000000001", "1", "0", "600000000", "yes"]])
+            L = self.lists(out)["atlas-3-data"]
+            self.assertIn(f"{A}/used.root", L)
+            self.assertFalse({f"{A}/unused.root", f"{A}/alias", f"{A}/sub/deep.root", f"{B}/used.txt", f"{C}/other.root"} & L)
+            self.assertIn("siblings directories with more than 1 GB directly inside (--sibling-gb): 1, taken by their traced files only", r.stdout)
+            self.assertIn("left out: 1 files, 0.400 GB", r.stdout)
+            self.assertIn(f"  {A}: 2 files, 1 links, 1.000 GB directly inside; listed (traced): 1 files, 0 links, 0.600 GB; a job opened it as a directory", r.stdout)
+            # sizes: the layer counts its listed file and the two directories; nothing is unknown
+            row = [l.split() for l in r.stdout.splitlines() if l.startswith("atlas-3-data")][0]
+            self.assertEqual((row[5], row[6], row[7], row[8]), ("2", "1.00", "0", "1.60"))
+            self.assertIn("TOTAL_BYTES 1600000030", r.stdout)
+            # a higher limit takes it as before; no limit: as before and not read
+            r, out2 = self.run_mklist(T, [t], "--sibling-gb", "1.5", more=more)
+            self.assertEqual([(x[1], x[6]) for x in rows(out2, "dirs_siblings.txt")], [(C, "1000000000"), (A, "1000000001"), (B, "30")])
+            self.assertEqual(rows(out2, "dirs_traced_only.txt"), [])
+            self.assertNotIn(f"{A}/used.root", self.lists(out2).get("atlas-3-data", set()))
+            r, out3 = self.run_mklist(T, [t], "--sibling-gb", "0", more=more)
+            self.assertEqual([(x[1], x[6]) for x in rows(out3, "dirs_siblings.txt")], [(C, "unknown"), (A, "unknown"), (B, "unknown")])
+            self.assertIn("siblings directories: no limit (--sibling-gb 0), not read", r.stdout)
+            self.assertIn("3 directories of unknown size count 0", r.stdout)
+
+    def test_sizes_given_for_directories_without_a_catalog(self):
+        """--sizes: a directory without a catalog of its own gets the size of the table (whole: everything below it; siblings
+        directory that cannot be read: what is directly inside), with the table's source in the last column; nothing stays
+        unknown. A table that is not one stops the run."""
+        S = self.SFT
+        N = f"{S}/releases/numpy/2.0/x86_64/lib/python3.13/site-packages/numpy"
+        X = "/cvmfs/atlas.cern.ch/repo/sw/database/GroupData/dev/x"
+        R = f"{self.CMS}/cms/cmssw/CMSSW_14_0_21"
+        with tempfile.TemporaryDirectory() as T:
+            t1 = self.trace1(T)
+            r, out = self.run_mklist(T, [t1])
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # --offline has no catalog counters: the release, the python package and the directory that is not in the cache
+            self.assertIn("3 directories of unknown size count 0", r.stdout)
+            wr(f"{T}/sizes.tsv", f"# dir\tregular\tsymlinks\tdirs\tbytes\tsource\n{N}\t40\t2\t3\t123456789\tcatalog abc123 of sft.cern.ch\n"
+                                 f"{X}\t5\t0\t1\t2000000\tcatalog def456, direct children\n{R}/\t1000\t10\t100\t3000000000\tcatalog 777 of cms.cern.ch\n")
+            r, out = self.run_mklist(T, [t1], "--sizes", f"{T}/sizes.tsv")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            w = [l.split("\t") for l in rd(f"{out}/dirs_whole.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([x[3:8] for x in w if x[1] == N], [["40", "2", "3", "123456789", "given (--sizes): catalog abc123 of sft.cern.ch"]])
+            s = [l.split("\t") for l in rd(f"{out}/dirs_siblings.txt").splitlines() if not l.startswith("#")]
+            self.assertEqual([x[1:8] for x in s], [[X, "atlas-groupdata-releasedata", "5", "0", "1", "2000000", "given (--sizes): catalog def456, direct children"]])
+            self.assertIn("0 directories of unknown size count 0", r.stdout)
+            self.assertIn("given: 3 directories, 3.125 GB", r.stdout)
+            self.assertIn("TOTAL_BYTES 3125462585", r.stdout)                           # the three directories + the 5796 bytes of the six listed files
+            tot = [l.split() for l in r.stdout.splitlines() if l.startswith("TOTAL ")][0]
+            self.assertEqual(tot[6], "0")                                               # column "unknown" of the TOTAL row
+            wr(f"{T}/bad.tsv", f"{N}\tmany\t0\t0\t1\tsomewhere\n")
+            r, _ = self.run_mklist(T, [t1], "--sizes", f"{T}/bad.tsv")
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_two_releases_stop_the_run(self):
         """A second CMSSW release with a traced FILE in it is a surprise: exit 3 and no lists, not 5 GB more."""
