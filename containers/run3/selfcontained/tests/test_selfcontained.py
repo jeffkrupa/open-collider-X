@@ -562,14 +562,26 @@ class LayerScript(unittest.TestCase):
 
 
 FAKE_PODMAN = r"""#!/bin/bash
-# a podman that runs nothing: every call is logged, the "images" are the lines of the file $SHIM_IMAGES
+# a podman that runs nothing: every call is logged, the "images" are the lines of the file $SHIM_IMAGES, the "containers" the
+# lines of $SHIM_IMAGES.c (name, state, exit code). A word in the file $SHIM_IMAGES.fail (run, commit) makes that call fail once.
 echo "$*" >> "$SHIM_LOG"
+C="$SHIM_IMAGES.c"; F="$SHIM_IMAGES.fail"; touch "$C"
+drop() { grep -v "^$1 " "$C" > "$C.new"; mv "$C.new" "$C"; }
+fail_once() { grep -qx "$1" "$F" 2>/dev/null || return 1; grep -vx "$1" "$F" > "$F.new"; mv "$F.new" "$F"; }
 case "$1 $2" in
   "image exists") grep -qxF -- "$3" "$SHIM_IMAGES" 2>/dev/null;;
-  "info --format") echo "$SHIM_STORE";;
+  "info --format") case "$3" in *TmpDir*) echo "${SHIM_TMPD:-$SHIM_STORE}";; *) echo "$SHIM_STORE";; esac;;
   "import "*) cat > /dev/null; echo "${@: -1}" >> "$SHIM_IMAGES";;       # as podman: the image is made when the input ends
-  "tag "*) grep -qxF -- "$2" "$SHIM_IMAGES" && echo "$3" >> "$SHIM_IMAGES";;
+  "tag "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -qxF -- "$3" "$SHIM_IMAGES" || echo "$3" >> "$SHIM_IMAGES"; };;
   "rmi "*) grep -qxF -- "$2" "$SHIM_IMAGES" && { grep -vxF -- "$2" "$SHIM_IMAGES" > "$SHIM_IMAGES.new"; mv "$SHIM_IMAGES.new" "$SHIM_IMAGES"; };;
+  "images "*) sed 's|^|localhost/|' "$SHIM_IMAGES";;
+  "run "*) name=""; prev=""; for a in "$@"; do [ "$prev" != --name ] || name="$a"; prev="$a"; done      # a container stays only with --name
+    if fail_once run; then [ -z "$name" ] || echo "$name exited 1" >> "$C"; exit 1; fi
+    [ -z "$name" ] || echo "$name exited 0" >> "$C";;
+  "inspect "*) grep "^${@: -1} " "$C" | cut -d' ' -f2-; grep -q "^${@: -1} " "$C";;
+  "rm "*) drop "${@: -1}";;
+  "commit "*) grep -q "^${@: -2:1} exited 0$" "$C" || exit 125; ! fail_once commit || exit 125; echo "${@: -1}" >> "$SHIM_IMAGES";;
+  "save "*) echo "archive of ${@: -1}";;
   *) exit 0;;
 esac
 """
@@ -677,6 +689,86 @@ class BuildSh(unittest.TestCase):
             self.assertEqual(rd(f"{T}/images").split(), [tag])
             r = self.build(T, "base")
             self.assertIn(f"# skip: {tag} exists", r.stdout)
+
+    def names(self, r):
+        """The image names of a build as its output gives them: base, prebuilt, each layer, final (the stage image)."""
+        n = {}
+        for l in r.stdout.splitlines():
+            if l.startswith("# stage base:"): n["base"] = l.split(" becomes ")[1].split()[0]
+            elif l.startswith("# stage prebuilt:"): n["prebuilt"] = l.rsplit(" -> ", 1)[-1]
+            elif l.startswith("# stage layers:"): n[l.split()[3]] = l.rsplit(" -> ", 1)[-1]
+            elif l.startswith("# stage final:"): n["final"] = l.rsplit(" -> ", 1)[-1].split(",")[0]
+        self.assertEqual(sorted(n), ["base", "final", "l1", "l2", "prebuilt"], r.stdout + r.stderr)
+        return n
+
+    def changed(self, a, b):
+        return {k for k in a if a[k] != b[k]}
+
+    def test_stage_names_follow_their_inputs(self):
+        """(review S6) A stage is skipped when its image exists, so its name must change when the stage would come out
+        different: other lists, another conditions set, another commit. A change renames its stage and every stage above."""
+        with tempfile.TemporaryDirectory() as T:
+            lists, cond = self.inputs(T)
+            a = self.names(self.dry(T))
+            self.assertEqual(self.names(self.dry(T)), a)                                        # same inputs, same names
+            wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n/cvmfs/b.test/one-more\n"); b = self.names(self.dry(T))
+            self.assertEqual(self.changed(a, b), {"l2", "final"})
+            wr(f"{lists}/dirs_whole.txt", "# layer\tdir\nl1\t/cvmfs/a.test/whole\ttoy\nl1\t/cvmfs/a.test/whole2\ttoy\n"); c = self.names(self.dry(T))
+            self.assertEqual(self.changed(b, c), {"l1", "l2", "final"})
+            wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\nl2\t/cvmfs/b.test/sib\ttoy\n"); d = self.names(self.dry(T))
+            self.assertEqual(self.changed(c, d), {"l2", "final"})
+            wr(f"{lists}/excludes.txt", "# left out\n/cvmfs/left-out.test\n/cvmfs/a.test/whole/not-this\n"); e = self.names(self.dry(T))
+            self.assertEqual(self.changed(d, e), {"l1", "l2", "final"})
+            wr(f"{cond}/SHA256SUMS", "1111  cms/gt.db\n"); f = self.names(self.dry(T))        # another conditions set
+            self.assertEqual(self.changed(e, f), {"final"})
+            wr(f"{cond}/atlas/dblookup.xml", "<servicelist><other/></servicelist>\n"); g = self.names(self.dry(T))   # not in SHA256SUMS
+            self.assertEqual(self.changed(f, g), {"final"})
+            git = lambda *a: subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True)
+            if git("rev-parse", "--verify", "HEAD~1^{commit}").returncode == 0:                 # another commit
+                r = self.dry(T, "-C", "HEAD~1")
+                self.assertIn("final", self.changed(g, self.names(r)))
+                self.assertNotEqual(r.stdout.split("gets the name ")[1].split()[0], self.dry(T).stdout.split("gets the name ")[1].split()[0])
+            # the commit that last changed what the prebuilt stage is built from, against its parent: prebuilt and all above
+            pre = ["gen", "cms/build.sh", "cms/HepMCTools", "config/versions.env", "scripts/common.sh"]
+            x = git("log", "-1", "--format=%H", "--", *pre).stdout.strip()
+            if x and all(git("rev-parse", "--verify", f"{x}~1:{p}").returncode == 0 for p in pre):
+                m, n = self.names(self.dry(T, "-C", x)), self.names(self.dry(T, "-C", f"{x}~1"))
+                self.assertLessEqual({"prebuilt", "l1", "l2", "final"}, self.changed(m, n))
+
+    def test_a_stage_of_other_inputs_is_not_reused(self):
+        """(review S6) a build, then one more entry in the list of the second layer, then the build again: base, prebuilt and
+        the first layer are skipped, the second layer and the final stage are made again, and the name of the result moves to
+        the new image. An archive of the first build is neither taken for the second nor overwritten."""
+        with tempfile.TemporaryDirectory() as T:
+            lists, cond = self.inputs(T)
+            out = f"{T}/out.tar.zst"
+            r = self.build(T, "-o", out)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            a = self.names(r); final = r.stdout.split("gets the name ")[1].split()[0]
+            self.assertEqual(sorted(rd(f"{T}/images").split()), sorted([*a.values(), final]))
+            self.assertTrue(os.path.getsize(out) > 0)
+            n0 = len(self.podman_calls(T))
+            r = self.build(T, "-o", out)                                                       # again: nothing to do
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.count("# skip: "), 6, r.stdout)
+            self.assertFalse([c for c in self.podman_calls(T)[n0:] if c.split()[0] in ("import", "run", "commit", "save")])
+            n0 = len(self.podman_calls(T))
+            wr(f"{lists}/l2.list", "/cvmfs/b.test/g\n/cvmfs/b.test/one-more\n")
+            r = self.build(T, "-o", out)
+            self.assertEqual(r.returncode, 5, r.stdout + r.stderr)                             # the archive is of the first build
+            self.assertIn("is NOT of this build", r.stdout)
+            b = self.names(r)
+            for k in ("base", "prebuilt", "l1"): self.assertIn(f"# skip: {b[k]} exists", r.stdout)
+            calls = self.podman_calls(T)[n0:]
+            self.assertEqual([c.split()[-1] for c in calls if c.startswith("commit ")], [b["l2"], b["final"]])
+            self.assertEqual(len([c for c in calls if c.startswith("run ") and "/scripts/layer.sh" in c]), 1)
+            self.assertIn(f"tag {b['final']} {final}", calls)                                    # the name of the result follows
+            self.assertIn("stage images in the store that this build does not use", r.stdout)
+            self.assertIn(a["l2"], [l for l in r.stdout.splitlines() if "does not use" in l][0])
+            self.assertFalse([c for c in calls if c.startswith("rmi ")])                         # nothing is removed
+            r = self.build(T, "-o", f"{T}/out2.tar.zst")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(rd(f"{T}/out2.tar.zst.buildkey").strip(), b["final"].split("-")[-2])
 
 
 if __name__ == "__main__":

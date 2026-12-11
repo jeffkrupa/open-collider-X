@@ -23,9 +23,13 @@
 #               the rootfs path), create no image, no file
 #   stages      base prebuilt layers final save   (default: all but save, plus save when -o is given). Each stage is skipped
 #               when its product exists (podman image / the output file), so a failed run is restarted by running it again.
+#               Exit codes: 2 arguments or inputs, 3 not enough space, 4 rootfs or a repository not there, 5 an archive or
+#               stage image that is not of this build.
 #
-# Images: multidet-base:alma9-<date>-<arch> (the pinned ATLAS AlmaLinux 9 rootfs), multidet-stage:{prebuilt,<layer>}-<arch>,
-# final multidet-run3:<commit, 7>-sc-<arch>. <arch> is amd64 or arm64 as in containers/run3/build.sh.
+# Images: multidet-base:alma9-<date>-<key>-<arch> (the pinned ATLAS AlmaLinux 9 rootfs), multidet-stage:{prebuilt,<layer>,
+# final}-<key>-<arch>, and the name of the result, multidet-run3:<commit, 7>-sc-<arch>. <arch> is amd64 or arm64 as in
+# containers/run3/build.sh. <key> is a short hash of what the stage was made from (lists, conditions set, commit, the scripts
+# below: see "keys"), so a stage made from other inputs is never taken for the present one.
 # Which commands are podman only: `podman import`, `podman commit --format docker --change`, `podman save --format docker-archive`
 # and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
 # podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
@@ -82,9 +86,10 @@ ROOTFS="$(env -u ATLAS_CONTAINER bash -c "${VERS}"$'\n''echo "${ATLAS_CONTAINER}
 ALMA_DATE="$(sed -n 's/.*almalinux9-\([0-9]\{8\}\).*/\1/p' <<< "${ROOTFS}" | head -1)"
 NAME=multidet; CVMFS=/cvmfs
 if [ -n "${BUILD_TEST_ROOTFS:-}${BUILD_TEST_CVMFS:-}" ]; then NAME=ocxtest; ROOTFS="${BUILD_TEST_ROOTFS:-${ROOTFS}}"; CVMFS="${BUILD_TEST_CVMFS:-/cvmfs}"; fi   # tests only, see the header
-BASE_TAG="${NAME}-base:alma9-${ALMA_DATE}-${ARCH}"
-PRE_TAG="${NAME}-stage:prebuilt-${ARCH}"
-FINAL_TAG="${NAME}-run3:${C7}-sc-${ARCH}"
+FINAL_TAG="${NAME}-run3:${C7}-sc-${ARCH}"   # the names of the stage images carry keys: see "keys" below
+for f in dirs_whole.txt dirs_siblings.txt excludes.txt; do
+  [ -f "${LISTS}/$f" ] || { echo "build.sh: ${LISTS}/$f missing: not a complete OUTDIR of mklist.py" >&2; exit 2; }
+done
 GEN_BIN=/opt/multidet/gen/gen_hepmc; CMS_WORK_AREA=/opt/multidet/cmswork
 PODMAN="${PODMAN:-podman}"
 RUNOPTS="--network none --security-opt label=disable"   # every container of the build: no network; binds readable under SELinux (see the header)
@@ -230,6 +235,48 @@ emit_script() {   # <name> <function>: dry run prints it, a real run writes it
   if [ "${DRY}" = 1 ]; then echo "# --- script ${SCR}/$1 (runs in the container) ---"; "$2" | sed 's/^/#   /'; else mkdir -p "${SCR}"; "$2" > "${SCR}/$1"; fi
 }
 
+# ---- keys: every stage image is named after what it was made from -------------------------------------------------------
+# A stage is skipped when its image exists, so the name has to change whenever the content would. Each name carries a key: the
+# first 10 hex digits of the sha256 of the stage's inputs. Each key includes the key of the stage below, so a change low in the
+# stack renames everything above it.
+#   base      the rootfs path and the tar options of the import
+#   prebuilt  base + the prebuilt script + what gen/build.sh and cms/build.sh read from the commit: gen/, cms/build.sh,
+#             cms/HepMCTools/, config/versions.env, scripts/common.sh (their git object names). Not the whole commit: the layers
+#             lie on top of this stage, and a change of any other file would then copy all of them from CVMFS again.
+#   <layer>   the stage below + this layer's list, its rows of dirs_whole.txt and dirs_siblings.txt, the paths of excludes.txt
+#             and the layer script
+#   final     the last layer + the commit + the conditions set (SHA256SUMS, atlas/dblookup.xml, atlas/setup.sh) + the final
+#             script, the paths of excludes.txt and the configuration of the image
+# The image a user runs keeps its name multidet-run3:<commit, 7>-sc-<arch>: the final stage gives that name to the image
+# multidet-stage:final-<key>-<arch> each time it runs, so the name always points to the image made from the present lists,
+# conditions and commit. /opt/multidet/IMAGE_INFO in the image has the key (buildkey=).
+key() { sha256sum | cut -c1-10; }
+excl_paths() { grep '^/cvmfs/' "${LISTS}/excludes.txt" || true; }
+BASE_TAR="tar -C '${ROOTFS}' --owner=0 --group=0 --numeric-owner -cf - ."
+KEY_BASE="$(echo "${BASE_TAR}" | key)"
+BASE_TAG="${NAME}-base:alma9-${ALMA_DATE}-${KEY_BASE}-${ARCH}"
+PRE_IN=(gen cms/build.sh cms/HepMCTools config/versions.env scripts/common.sh)
+PRE_IDS="$(for p in "${PRE_IN[@]}"; do git -C "${REPO}" rev-parse --verify "${COMMIT}:${p}"; done)" || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
+[ "$(wc -l <<< "${PRE_IDS}")" = "${#PRE_IN[@]}" ] || { echo "build.sh: commit ${C7} lacks one of: ${PRE_IN[*]}" >&2; exit 2; }
+KEY_PRE="$( { echo "${KEY_BASE} ${GEN_BIN} ${CMS_WORK_AREA}"; echo "${PRE_IDS}"; prebuilt_script; } | key)"
+PRE_TAG="${NAME}-stage:prebuilt-${KEY_PRE}-${ARCH}"
+LAYER_TAGS=(); k="${KEY_PRE}"
+for l in "${LAYERS[@]}"; do
+  k="$( { echo "${k} ${l}"; [ ! -f "${LISTS}/${l}.list" ] || cat "${LISTS}/${l}.list"; echo --
+          awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_whole.txt"; echo --; awk -F'\t' -v l="$l" '!/^#/ && $1==l' "${LISTS}/dirs_siblings.txt"; echo --
+          excl_paths; layer_script; } | key)"
+  LAYER_TAGS+=("${NAME}-stage:${l}-${k}-${ARCH}")
+done
+FINAL_CONFIG="--change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]'"
+KEY_FINAL="$( { echo "${k} ${COMMIT}"; for f in SHA256SUMS atlas/dblookup.xml atlas/setup.sh; do echo "$f"; cat "${COND}/$f" 2>/dev/null || echo "(not there)"; done
+                excl_paths; echo "${FINAL_CONFIG}"; final_script; } | key)"
+FINAL_STAGE="${NAME}-stage:final-${KEY_FINAL}-${ARCH}"
+say "keys: base ${KEY_BASE}, prebuilt ${KEY_PRE}, last layer ${k}, final ${KEY_FINAL} (the image ${FINAL_TAG} of this build is ${FINAL_STAGE})"
+if command -v "${PODMAN}" >/dev/null 2>&1; then   # stage images of other lists, conditions or commits: never reused, but they take space
+  OLD="$("${PODMAN}" images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | sed 's|^localhost/||' | grep -E "^${NAME}-(base|stage):" | grep -vxF -e "${BASE_TAG}" -e "${PRE_TAG}" -e "${FINAL_STAGE}" $(printf -- '-e %s ' ${LAYER_TAGS[@]+"${LAYER_TAGS[@]}"}) | tr '\n' ' ' || true)"
+  [ -z "${OLD}" ] || say "stage images in the store that this build does not use (made from other lists, conditions or commit; remove them with podman rmi when they are not wanted): ${OLD}"
+fi
+
 # ---- stages -----------------------------------------------------------------------------------------------------------
 if has_stage base; then
   say "stage base: the pinned rootfs becomes ${BASE_TAG} (reads ${ROOTFS}: 1.97 GB, ~63,000 entries; needs the user's confirmation)"
@@ -241,7 +288,7 @@ if has_stage base; then
     # The import goes to the name with -part: podman makes the image when its input ends, also when tar failed on the way (one
     # unreadable file). Only a complete import gets the name that a later run accepts.
     doit "${PODMAN} rmi ${BASE_TAG}-part >/dev/null 2>&1 || true"
-    doit "tar -C '${ROOTFS}' --owner=0 --group=0 --numeric-owner -cf - . | ${PODMAN} import --message 'ATLAS AlmaLinux 9 rootfs ${ALMA_DATE}, imported by selfcontained/build.sh' - ${BASE_TAG}-part && ${PODMAN} tag ${BASE_TAG}-part ${BASE_TAG} && ${PODMAN} rmi ${BASE_TAG}-part || { ${PODMAN} rmi ${BASE_TAG}-part >/dev/null 2>&1; echo 'base: the import failed, no image ${BASE_TAG} was made'; exit 1; }"
+    doit "${BASE_TAR} | ${PODMAN} import --message 'ATLAS AlmaLinux 9 rootfs ${ALMA_DATE}, imported by selfcontained/build.sh' - ${BASE_TAG}-part && ${PODMAN} tag ${BASE_TAG}-part ${BASE_TAG} && ${PODMAN} rmi ${BASE_TAG}-part || { ${PODMAN} rmi ${BASE_TAG}-part >/dev/null 2>&1; echo 'base: the import failed, no image ${BASE_TAG} was made'; exit 1; }"
   fi
 fi
 
@@ -250,7 +297,7 @@ prepare_src() {
   doit "mkdir -p '${W}' && rm -rf '${SRC}' && git -C '${REPO}' archive --format=tar --prefix=src/ ${COMMIT} | tar xf - -C '${W}'"
 }
 if has_stage prebuilt; then
-  say "stage prebuilt: gen_hepmc (${GEN_BIN}) and the CMSSW work area with HepMCTools (${CMS_WORK_AREA}), built in a container of ${BASE_TAG}"
+  say "stage prebuilt: gen_hepmc (${GEN_BIN}) and the CMSSW work area with HepMCTools (${CMS_WORK_AREA}), built in a container of ${BASE_TAG} -> ${PRE_TAG}"
   if tag_exists "${PRE_TAG}"; then say "skip: ${PRE_TAG} exists"
   else
     prepare_src; emit_script prebuilt.sh prebuilt_script
@@ -264,8 +311,8 @@ PREV="${PRE_TAG}"
 if has_stage layers; then
   emit_script layer.sh layer_script; emit_script repos.sh repos_script
   REPOS_SEEN=0
-  for l in "${LAYERS[@]}"; do
-    t="${NAME}-stage:${l}-${ARCH}"
+  for i in "${!LAYERS[@]}"; do
+    l="${LAYERS[$i]}"; t="${LAYER_TAGS[$i]}"
     say "stage layers: ${l} -> ${t}"
     if tag_exists "${t}"; then say "skip: ${t} exists"; PREV="${t}"; continue; fi
     if [ "${REPOS_SEEN}" = 0 ] && [ ${#REPOS[@]} -gt 0 ]; then   # once, before the first layer that is copied
@@ -277,30 +324,39 @@ if has_stage layers; then
     PREV="${t}"
   done
 else
-  [ ${#LAYERS[@]} -gt 0 ] && PREV="${NAME}-stage:${LAYERS[${#LAYERS[@]}-1]}-${ARCH}"
+  [ ${#LAYERS[@]} -gt 0 ] && PREV="${LAYER_TAGS[${#LAYERS[@]}-1]}"
 fi
 
 if has_stage final; then
-  say "stage final: conditions from ${COND} and the repository tarball of ${C7} -> ${FINAL_TAG}"
-  if tag_exists "${FINAL_TAG}"; then say "skip: ${FINAL_TAG} exists"
+  say "stage final: conditions from ${COND} and the repository tarball of ${C7} -> ${FINAL_STAGE}, which gets the name ${FINAL_TAG}"
+  { [ -s "${COND}/SHA256SUMS" ] && [ -s "${COND}/atlas/setup.sh" ]; } || { say "${COND} is not a verified conditions set (no SHA256SUMS or no atlas/setup.sh): make it with conditions.sh"; [ "${DRY}" = 1 ] || exit 2; }
+  if tag_exists "${FINAL_STAGE}"; then say "skip: ${FINAL_STAGE} exists"
   else
     CTX="${W}/ctx"
     doit "rm -rf '${CTX}' && mkdir -p '${CTX}' && git -C '${REPO}' archive --format=tar --prefix=src/ ${COMMIT} | tar xf - -C '${CTX}'"
     doit "{ echo 'commit: ${COMMIT}'; echo \"date: \$(date -u +%FT%TZ)\"; echo 'source: git archive ${COMMIT} (containers/run3/selfcontained/build.sh)'; echo 'uncommitted:'; } > '${CTX}/src/PROVENANCE'"
     doit "( cd '${CTX}/src' && tar czf '${CTX}/repo.tar.gz' --owner=0 --group=0 . ) && cp '${CTX}/src/containers/run3/entrypoint.sh' '${CTX}/entrypoint.sh'"
-    doit "printf 'tag=%s\ncommit=%s\nbuilt=%s\nbase=%s\nplatform=linux/%s\nrecipe=selfcontained/build.sh (layers: ${LAYERS[*]})\n' '${FINAL_TAG}' '${COMMIT}' \"\$(date -u +%FT%TZ)\" '${ROOTFS##*/}' ${ARCH} > '${CTX}/IMAGE_INFO'"
+    doit "printf 'tag=%s\ncommit=%s\nbuilt=%s\nbase=%s\nplatform=linux/%s\nrecipe=selfcontained/build.sh (layers: ${LAYERS[*]})\nbuildkey=%s\n' '${FINAL_TAG}' '${COMMIT}' \"\$(date -u +%FT%TZ)\" '${ROOTFS##*/}' ${ARCH} ${KEY_FINAL} > '${CTX}/IMAGE_INFO'"
     doit "cp '${LISTS}/excludes.txt' '${CTX}/excludes.txt'"
     emit_script final.sh final_script
     doit "${PODMAN} rm -f ocx-final >/dev/null 2>&1 || true"
     doit "${PODMAN} run --name ocx-final ${RUNOPTS} -v '${CTX}:/ctx:ro' -v '${COND}:/cond:ro' -v '${SCR}:/scripts:ro' ${PREV} bash /scripts/final.sh"
-    doit "${PODMAN} commit --format docker --message 'conditions, repository ${C7}' --change 'ENV MULTIDET_NATIVE=1' --change 'ENV MULTIDET_SITE=offline' --change 'ENV GEN_BIN=${GEN_BIN}' --change 'ENV CMS_WORK_AREA=${CMS_WORK_AREA}' --change 'ENV PATH=/opt/multidet/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' --change 'WORKDIR /scratch' --change 'ENTRYPOINT [\"/opt/multidet/bin/multidet-run3\"]' ocx-final ${FINAL_TAG} && ${PODMAN} rm ocx-final"
+    doit "${PODMAN} commit --format docker --message 'conditions, repository ${C7}' ${FINAL_CONFIG} ocx-final ${FINAL_STAGE} && ${PODMAN} rm ocx-final"
   fi
+  doit "${PODMAN} tag ${FINAL_STAGE} ${FINAL_TAG}"   # also after "skip": an image of this name from other lists or conditions loses the name
 fi
 
 if has_stage save; then
   [ -n "${OUT}" ] || { echo "build.sh: stage save needs -o OUT" >&2; exit 2; }
-  say "stage save: ${FINAL_TAG} -> ${OUT} (docker-archive, zstd; load with: zstd -dc ${OUT##*/} | docker load)"
-  if [ -s "${OUT}" ]; then say "skip: ${OUT} exists"
-  else doit "${PODMAN} save --format docker-archive ${FINAL_TAG} | zstd -T8 > '${OUT}.part' && mv '${OUT}.part' '${OUT}'"; fi
+  say "stage save: ${FINAL_STAGE} (${FINAL_TAG}) -> ${OUT} (docker-archive, zstd; load with: zstd -dc ${OUT##*/} | docker load)"
+  # ${OUT}.buildkey says which build the archive is of. An archive of another build (or of unknown origin) is neither taken for
+  # this one nor overwritten.
+  if [ -s "${OUT}" ]; then
+    if [ "$(cat "${OUT}.buildkey" 2>/dev/null)" = "${KEY_FINAL}" ]; then say "skip: ${OUT} exists and is of this build (key ${KEY_FINAL})"
+    else say "${OUT} exists and is NOT of this build (its key: $(cat "${OUT}.buildkey" 2>/dev/null || echo unknown), this build: ${KEY_FINAL}): move it away or name another file with -o"; [ "${DRY}" = 1 ] || exit 5; fi
+  else
+    tag_exists "${FINAL_STAGE}" || [ "${DRY}" = 1 ] || { say "no image ${FINAL_STAGE}: run the stage final first (lists, conditions or commit changed since the last build?)"; exit 5; }
+    doit "${PODMAN} tag ${FINAL_STAGE} ${FINAL_TAG} && ${PODMAN} save --format docker-archive ${FINAL_TAG} | zstd -T8 > '${OUT}.part' && mv '${OUT}.part' '${OUT}' && echo ${KEY_FINAL} > '${OUT}.buildkey'"
+  fi
 fi
 say "done (${STAGES[*]})$([ "${DRY}" = 1 ] && echo ', dry run: nothing was executed')"
