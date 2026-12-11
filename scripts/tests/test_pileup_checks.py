@@ -190,15 +190,31 @@ class Floors(unittest.TestCase):
         self.assertEqual(sh("check_pileup t", dict(on3, CMS_PILEUP_MAX_FILE_EVENTS="3", CMS_PILEUP_MIN_POOL="10", MULTIDET_PILEUP_MIN_POOL="500")), (0, ""))
         self.assertEqual(sh("check_pileup t", dict(on3, CMS_PILEUP_MAX_FILE_EVENTS="2"))[0], 1)
 
-    def test_no_or_stale_manifest_warns(self):
-        os.remove(f"{self.p}/seed100002/pool_manifest.txt")
-        rc, out = sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_MIN_POOL="100000", CMS_PILEUP_MAX_FILE_EVENTS="5"))
-        self.assertEqual(rc, 0)
-        self.assertIn(f"[t] warning: 1 of 2 atlas pool file(s) of {self.p} are not in a pool_manifest.txt (or have changed since): MULTIDET_PILEUP_MIN_POOL not checked. A manifest for this pool: pileup/pool_manifest.sh {self.p}", out)
-        self.assertIn("CMS_PILEUP_MIN_POOL and CMS_PILEUP_MAX_FILE_EVENTS not checked", out)
+    def test_no_or_stale_manifest_refused(self):
+        """(review-flip F2) a limit that is set and cannot be checked from the manifests refuses the job, naming the tool that
+        writes a manifest and the escapes; without a limit of that detector the manifests are not looked at"""
+        off = {"MULTIDET_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MIN_POOL": "0", "CMS_PILEUP_MAX_FILE_EVENTS": "0"}
+        atlas_only, cms_only = {**self.on, **off, "MULTIDET_PILEUP_MIN_POOL": "100"}, {**self.on, **off, "CMS_PILEUP_MAX_FILE_EVENTS": "5"}
+        os.remove(f"{self.p}/seed100002/pool_manifest.txt")                                    # no manifest for one job directory
+        rc, out = sh("check_pileup t", atlas_only); self.assertEqual(rc, 1)
+        self.assertEqual(out, f"[t] MULTIDET_PILEUP=1: 1 of 2 atlas pool file(s) of {self.p} are not in a pool_manifest.txt (or have changed since), so MULTIDET_PILEUP_MIN_POOL cannot be checked. A manifest for this pool: pileup/pool_manifest.sh {self.p}; or MULTIDET_PILEUP_MIN_POOL=0 to run without the check")
+        rc, out = sh("check_pileup t", cms_only); self.assertEqual(rc, 1)
+        self.assertIn(f"1 of 2 cms pool file(s) of {self.p} are not in a pool_manifest.txt (or have changed since), so CMS_PILEUP_MIN_POOL and CMS_PILEUP_MAX_FILE_EVENTS cannot be checked. A manifest for this pool: pileup/pool_manifest.sh {self.p}; or CMS_PILEUP_MIN_POOL=0 CMS_PILEUP_MAX_FILE_EVENTS=0 to run without the check", out)
+        self.assertEqual(sh(f"check_pool_floor cms {self.p} cms", {"CMS_PILEUP_MIN_POOL": "1"})[0], 1)   # the detector scripts' call
+        self.assertEqual(sh("check_pileup t", dict(self.on, **off)), (0, ""))                   # no limit set: nothing looked at, nothing said
+        self.assertEqual(sh("check_pileup t 'gen atlas'", cms_only), (0, ""))                   # the limits of a detector that does not mix
+        os.remove(f"{self.p}/seed100001/pool_manifest.txt")                                    # no manifest at all
+        rc, out = sh("check_pileup t", atlas_only); self.assertEqual(rc, 1); self.assertIn("2 of 2 atlas pool file(s)", out)
+        on3 = {**self.on, **off, "MULTIDET_PILEUP_POOL": self.c3, "CMS_PILEUP_MAX_FILE_EVENTS": "3"}
+        self.assertEqual(sh("check_pileup t", on3), (0, ""))                                     # covered: checked and passed
+        touch(f"{self.c3}/seed100001_00004/cms/step1_gensim.root")                              # a file added after the manifest
+        rc, out = sh("check_pileup t", on3); self.assertEqual(rc, 1); self.assertIn("1 of 5 cms pool file(s)", out)
+        os.remove(f"{self.c3}/seed100001_00004/cms/step1_gensim.root"); self.assertEqual(sh("check_pileup t", on3), (0, ""))
         touch(f"{self.c3}/seed100001_00002/cms/step1_gensim.root", b"rewritten")              # another size than in the manifest
-        rc, out = sh("check_pileup t", dict(self.on, MULTIDET_PILEUP_POOL=self.c3, CMS_PILEUP_MAX_FILE_EVENTS="1"))
-        self.assertEqual(rc, 0); self.assertIn("warning: 1 of 4 cms pool file(s)", out)
+        rc, out = sh("check_pileup t", on3); self.assertEqual(rc, 1); self.assertIn("1 of 4 cms pool file(s)", out)
+        with open(f"{self.c3}/pool_manifest.txt", "w"): pass                                   # an empty manifest
+        rc, out = sh("check_pileup t", dict(on3, MULTIDET_PILEUP_MIN_POOL="1")); self.assertEqual(rc, 1)
+        self.assertIn(f"2 of 2 atlas pool file(s) of {self.c3}", out); self.assertIn(f"pileup/pool_manifest.sh {self.c3}", out)
 
     def test_bad_values(self):
         for n in ("MULTIDET_PILEUP_MIN_POOL", "CMS_PILEUP_MIN_POOL", "CMS_PILEUP_MAX_FILE_EVENTS"):

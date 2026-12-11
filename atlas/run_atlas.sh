@@ -106,7 +106,8 @@ MULTIDET_PILEUP_POOL="${MULTIDET_PILEUP_POOL:-}"; ATLAS_PILEUP_WORKERS="${ATLAS_
 #                                   shuffle+thin:<keep>:<group>   both
 #                                   The record tool is told the mode (--read) and checks the record against the same plan.
 #   MULTIDET_PILEUP_MIN_POOL=<n>    the ATLAS pool must hold at least <n> events: checked from the pool's manifest before anything
-#                                   runs (scripts/common.sh check_pool_floor; no manifest: a warning) and by the digitisation,
+#                                   runs (scripts/common.sh check_pool_floor; a pool file the manifest does not cover: refused)
+#                                   and by the digitisation,
 #                                   which stops with an error. Empty or 0: no floor. The CMS floor is CMS_PILEUP_MIN_POOL.
 ATLAS_PILEUP_READ="${ATLAS_PILEUP_READ:-}"; MULTIDET_PILEUP_MIN_POOL="${MULTIDET_PILEUP_MIN_POOL:-}"
 [[ "${ATLAS_PILEUP_READ}" =~ ^(|seq|shuffle|(shuffle\+)?thin:0?\.[0-9]*[1-9][0-9]*:[1-9][0-9]*)$ ]] || { echo "[atlas] ATLAS_PILEUP_READ='${ATLAS_PILEUP_READ}': empty or seq, shuffle, thin:<keep fraction, e.g. 0.05>:<group size> or shuffle+thin:<keep fraction>:<group size>"; exit 1; }

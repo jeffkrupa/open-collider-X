@@ -114,7 +114,8 @@ Off by default. Details: the headers of `atlas/run_atlas.sh`, `cms/run_cms.sh`, 
   file's events together), `ATLAS_PILEUP_READ=thin:0.1:1` (each ATLAS sub-job reads a random tenth of the pool positions).
   Values from `ocx-build/pool_reuse/pool_reuse.md` sections 4 and 8. They are read from the `pool_manifest.txt` that
   `pileup/build_pool.sh` and `pileup/split_cms_pool.sh` write next to the pool files, without opening them; for a pool
-  without one, `pileup/pool_manifest.sh <pool>` writes it, and until then the limits are not checked (a warning). For a
+  without one, `pileup/pool_manifest.sh <pool>` writes it; until then a job with a limit set is refused at the start (exit
+  code 2), as is a pool with a file that its manifest does not list or lists with another size. For a
   test with a small pool: `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`;
   `-e ATLAS_PILEUP_READ=seq` reads the ATLAS pool in sequence, as before. The four defaults come from one commit
   ("Pileup on: default ATLAS thinned reading and pool limits ..."); `git revert` of it restores sequential reading and no

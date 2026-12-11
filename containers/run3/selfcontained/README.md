@@ -198,7 +198,8 @@ Send to `<contact>`:
 > - Pool limits, checked at the start from the pool's `pool_manifest.txt`: at least 4,000 ATLAS and 1,500 CMS events, CMS
 >   files of at most 5 events; the ATLAS pool is read thinned (`ATLAS_PILEUP_READ=thin:0.1:1`). For a small test pool:
 >   `-e MULTIDET_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MIN_POOL=0 -e CMS_PILEUP_MAX_FILE_EVENTS=0`. A pool without a manifest
->   gives a warning and is not checked; `pileup/pool_manifest.sh <pool>` writes one.
+>   (or with a file that its manifest does not cover) is refused at the start with exit code 2; `pileup/pool_manifest.sh
+>   <pool>` writes one.
 > - Cost, x86_64, lxplus9110, 8 cores, test pool [C, D]: whole job 1.73 times longer (1.84 in an earlier run); ATLAS 3_reco
 >   8.3 times, CMS 2_digiraw 8.4 times. Memory 14.2 to 14.7 GiB with 4 ATLAS digitisation workers (`ATLAS_PILEUP_WORKERS`,
 >   default 4 at 8 cores; other values not measured); give a job at least `PLACEHOLDER` GiB. aarch64: `PLACEHOLDER`.

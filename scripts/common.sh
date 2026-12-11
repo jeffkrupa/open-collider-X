@@ -99,9 +99,11 @@ pool_counts() {
 #   CMS    CMS_PILEUP_MIN_POOL=<n>          at least n events
 #          CMS_PILEUP_MAX_FILE_EVENTS=<n>   at most n events in any one file (the CMS mixer reads the events of a file together:
 #                                           signal events that pick the same file share its pileup; pileup/split_cms_pool.sh)
-# Empty or 0: no such check. If a pool file has no manifest line (or a stale one): a warning, that detector's limits are not
-# checked, the job goes on (a manifest for such a pool: pileup/pool_manifest.sh <pool dir>). Prints nothing when nothing is
-# checked or all is well; returns 1, with the reason, when a limit is not met or a value is not a number.
+# Empty or 0: no such check. With a limit of that detector set, every one of its pool files must have a manifest line of its
+# present size: no manifest, an empty one, a file without a line (added later) or with another size (rewritten since) is
+# refused, naming pileup/pool_manifest.sh <pool dir> (which writes the manifest) and the escapes NAME=0. Without a limit of
+# that detector set, neither the files nor the manifests are looked at. Prints nothing when nothing is checked or all is well;
+# returns 1, with the reason, when a limit is not met, cannot be checked, or a value is not a number.
 check_pool_floor() {
   local tag="$1" pool="$2" det="$3" names n v floor maxf=0 ev nf unk mx
   names=MULTIDET_PILEUP_MIN_POOL; [ "${det}" = cms ] && names="CMS_PILEUP_MIN_POOL CMS_PILEUP_MAX_FILE_EVENTS"
@@ -110,9 +112,9 @@ check_pool_floor() {
   else floor=$(( 10#${CMS_PILEUP_MIN_POOL:-0} )); maxf=$(( 10#${CMS_PILEUP_MAX_FILE_EVENTS:-0} )); fi
   [ "${floor}" != 0 ] || [ "${maxf}" != 0 ] || return 0
   read -r ev nf unk mx <<< "$(pool_counts "${pool}" "${det}")"
-  if [ "${unk}" != 0 ]; then
-    echo "[${tag}] warning: ${unk} of ${nf} ${det} pool file(s) of ${pool} are not in a pool_manifest.txt (or have changed since): ${names// / and } not checked. A manifest for this pool: pileup/pool_manifest.sh ${pool}"
-    return 0
+  if [ "${unk}" != 0 ]; then   # fail closed: a limit that is set and cannot be checked refuses the job (the CMS limits have no other check)
+    echo "[${tag}] MULTIDET_PILEUP=1: ${unk} of ${nf} ${det} pool file(s) of ${pool} are not in a pool_manifest.txt (or have changed since), so ${names// / and } cannot be checked. A manifest for this pool: pileup/pool_manifest.sh ${pool}; or ${names// /=0 }=0 to run without the check"
+    return 1
   fi
   n="${names%% *}"
   [ "${floor}" = 0 ] || [ "${ev}" -ge "${floor}" ] || {

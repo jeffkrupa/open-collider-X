@@ -79,8 +79,8 @@ STOP_AFTER_SIM=""   # text appended after step 1 of cms_chain.sh ($'..': nothing
 #                               has thousands). cmsDriver.py itself is given the first file only.
 #   CMS_PILEUP_MIN_POOL=<n>, CMS_PILEUP_MAX_FILE_EVENTS=<n>   the pool must hold at least <n> events, and no file more than <n>
 #                               (the mixer reads a file's events together: pileup/split_cms_pool.sh makes files of a few),
-#                               checked from the pool's manifest before anything runs (scripts/common.sh check_pool_floor; no
-#                               manifest: a warning). 0: no such check. Defaults with MULTIDET_PILEUP=1: 1500 and 5
+#                               checked from the pool's manifest before anything runs (scripts/common.sh check_pool_floor; a
+#                               pool file the manifest does not cover: refused). 0: no such check. Defaults with MULTIDET_PILEUP=1: 1500 and 5
 #                               (scripts/common.sh). Not physics settings: which pool is accepted.
 #   Seeds: process.RandomNumberGeneratorService.eventSeedOffset = 64 x SEED on steps 1, 2 and 3. The engine of a module on
 #     stream i is then seeded initialSeed + 64 x SEED + i, and i < CMS_NTHREADS <= 64 (more threads are refused): two jobs
