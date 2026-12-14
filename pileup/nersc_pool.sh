@@ -5,6 +5,7 @@
 #
 #   nersc_pool.sh task   <card> <seed> <nevents> <job dir>         one pool job: pileup/build_pool.sh, ATLAS and CMS
 #   nersc_pool.sh finish <pool base> <card> <nevents> <seed>...    check every pool job, repack CMS, manifest, totals
+#   nersc_pool.sh copy   <pool base> <name> <xrootd URL of a dir>   the finished pool as one tar file to EOS
 #
 # task    <job dir> must not exist. Runs pileup/build_pool.sh <card> <seed> <nevents> <job dir> (both detectors), which fails
 #         unless the pool files hold exactly the events asked for (pileup/pool_ids.py). Then, and only then, it writes
@@ -21,6 +22,10 @@
 #         CMS_PILEUP_MAX_FILE_EVENTS from the environment). Prints the totals, and writes <base>/pool/nersc_pool_summary.txt
 #         last, as the mark of a finished pool. Outputs of the checks: <base>/check/. A <base>/pool that exists without the
 #         summary is refused (a finishing step that stopped half-way): remove it to finish again.
+# copy    <pool base>/pool, finished, as <pool base>/ship/<name>.tar (members <name>/...; made once, reused by a rerun) and
+#         <name>.tar.sha256, delivered to the URL by scripts/common.sh deliver: xrdcp of the LCG view (in the EL9 image), each
+#         file's adler32 compared with the one EOS reports, 3 tries. Credentials: an EOS token in EOS_TOKEN_FILE, or a
+#         Kerberos ticket cache in KRB5CCNAME (a file under /tmp).
 # Exit code: 0 done (or finished already); 1 a check or a tool failed; 2 bad arguments or the preflight failed.
 #
 # Site knobs as the entry point takes them: MULTIDET_SITE=<name> exports each NAME=value of config/site/<name>/site.env unless
@@ -36,7 +41,8 @@ MODE="${1:-}"; shift || true
 case "${MODE}" in
   task)   [ $# -eq 4 ] || { say "usage: nersc_pool.sh task <card> <seed> <nevents> <job dir>"; exit 2; };;
   finish) [ $# -ge 4 ] || { say "usage: nersc_pool.sh finish <pool base> <card> <nevents> <seed>..."; exit 2; };;
-  *) say "mode '${MODE}': task or finish"; exit 2;;
+  copy)   [ $# -eq 3 ] || { say "usage: nersc_pool.sh copy <pool base> <name> <xrootd URL of a directory>"; exit 2; };;
+  *) say "mode '${MODE}': task, finish or copy"; exit 2;;
 esac
 
 # site knobs (as containers/run3/entrypoint.sh): variables set by the caller win
@@ -83,6 +89,25 @@ if [ "${MODE}" = task ]; then
     echo "job: ${NERSC_POOL_JOB:-} host $(hostname), done $(date -u +%FT%TZ)"; } > "${OUT}/nersc_pool.done.part"
   mv "${OUT}/nersc_pool.done.part" "${OUT}/nersc_pool.done"
   say "done: ${OUT}"; exit 0
+fi
+
+# ---------------------------------------------------------------------------------------------------------------- copy
+if [ "${MODE}" = copy ]; then
+  BASE="$1"; NAME="$2"; DEST="${3%/}"; SHIP="${BASE}/ship"; TAR="${2}.tar"
+  [ -s "${BASE}/pool/nersc_pool_summary.txt" ] || { say "${BASE}/pool is not a finished pool (no nersc_pool_summary.txt): run the finishing step first"; exit 1; }
+  case "${DEST}" in root://*|roots://*) ;; *) say "the destination must be an xrootd URL, e.g. root://eoshome-<u>.cern.ch//eos/user/<u>/<user>/<dir>"; exit 2;; esac
+  case "${NAME}" in ''|*[!A-Za-z0-9_.+=-]*) say "name '${NAME}': only A-Za-z0-9_.+=-"; exit 2;; esac
+  if [ -s "${SHIP}/${TAR}" ] && [ -s "${SHIP}/${TAR}.sha256" ]; then say "${SHIP}/${TAR} made already, reused"
+  else
+    rm -rf "${SHIP}"; mkdir -p "${SHIP}"
+    tar cf "${SHIP}/${TAR}.part" --transform "s,^pool,${NAME}," -C "${BASE}" pool
+    mv "${SHIP}/${TAR}.part" "${SHIP}/${TAR}"; ( cd "${SHIP}" && sha256sum "${TAR}" > "${TAR}.sha256" )
+  fi
+  say "copying ${SHIP}/${TAR} ($(stat -c %s "${SHIP}/${TAR}") bytes, sha256 $(cut -d' ' -f1 "${SHIP}/${TAR}.sha256")) and ${TAR}.sha256 to ${DEST}/"
+  cd "${BASE}"   # scripts/common.sh xrd binds the working directory into the EL9 image that has xrdcp
+  rc=0; deliver "${SHIP}" "${DEST}" || rc=$?
+  [ "${rc}" = 0 ] || { say "FAILED: the copy to ${DEST} (see the deliver lines above)"; exit 1; }
+  say "copied: ${DEST}/${TAR} and ${TAR}.sha256, adler32 of both equal to EOS's"; exit 0
 fi
 
 # -------------------------------------------------------------------------------------------------------------- finish

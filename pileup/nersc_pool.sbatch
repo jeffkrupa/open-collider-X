@@ -8,6 +8,8 @@
 #   export IMAGE=multidet-run3:<tag> CARD=<card> POOL_BASE=$PSCRATCH/multidet-pool/<name> NTASKS=10
 #   sbatch -A <account> --array=0-$((NTASKS-1)) pileup/nersc_pool.sbatch           # the pool jobs
 #   MODE=finish sbatch -A <account> pileup/nersc_pool.sbatch                        # after all of them: check, repack, totals
+#   MODE=copy EOS_DEST=root://eoshome-<u>.cern.ch//eos/user/<u>/<user>/<dir> EOS_TOKEN_FILE=<file> \
+#     sbatch -A <account> pileup/nersc_pool.sbatch                                  # the finished pool as one tar file to EOS
 #
 # IMAGE      the image (its repository is the one that runs: CARD must be config/pythia/<CARD>.cmnd of that commit)
 # CARD       the pool card, e.g. minbias_inelastic_13p6TeV
@@ -28,7 +30,11 @@
 #            100000 to 100004; pools from this script take 200001 and up: keep signal productions below 200001 (or above
 #            214747), or move SEED_BASE.
 # NTASKS     finish: the number of array tasks (0 .. NTASKS-1); the finishing step checks exactly their seeds
-# MODE       task (default, one array task) or finish
+# MODE       task (default, one array task), finish, or copy
+# EOS_DEST   copy: the xrootd URL of a directory; POOL_BASE/pool goes there as <basename of POOL_BASE>.tar and .tar.sha256
+#            (made once in POOL_BASE/ship/), each file's adler32 compared with EOS's (scripts/common.sh deliver).
+#            Credentials: EOS_TOKEN_FILE (a file with an EOS token, `eos token` on lxplus, pileup/NERSC_POOLS.md), or
+#            KRB5CCNAME (a Kerberos ticket cache file of a CERN.CH principal); bound read-only into the container
 # Also: MULTIDET_SITE (default cdn: conditions through the openhtc.io CDN), SPLIT_JOBS (copy jobs of the finishing step,
 # default 4), EXTRA_ENV (further -e NAME=value options for the container), RUNTIME (default podman-hpc if installed, else
 # podman: then /cvmfs is bound with -v, as containers/run3/acceptance.sh does).
@@ -59,8 +65,9 @@ esac
 mkdir -p "${POOL_BASE}/jobs" "${POOL_BASE}/scratch"; POOL_BASE="$(cd "${POOL_BASE}" && pwd)"
 # the image's repository, unpacked into a task directory of the scratch; pileup/nersc_pool.sh removes it at the end
 UNPACK='set -e; T="$(mktemp -d /scratch/nersc_pool_XXXXXX)"; mkdir "${T}/repo"; tar xzf "${REPO_TARBALL:-/opt/multidet/repo.tar.gz}" -C "${T}/repo"; exec bash "${T}/repo/pileup/nersc_pool.sh" "$@"'
+OPTS=()   # more options for the container (copy: the credentials)
 run() {   # run <nersc_pool.sh arguments>: the image with the pool base at /pool
-  "${RUNTIME}" run --rm "${HOSTOPTS[@]}" -v "${POOL_BASE}/scratch:/scratch" -v "${POOL_BASE}:/pool" \
+  "${RUNTIME}" run --rm "${HOSTOPTS[@]}" "${OPTS[@]}" -v "${POOL_BASE}/scratch:/scratch" -v "${POOL_BASE}:/pool" \
     -e MULTIDET_SITE="${MULTIDET_SITE-cdn}" -e ATLAS_HITS_PACKING=readback -e NERSC_POOL_JOB="${JOBID}" ${SPLIT_JOBS:+-e SPLIT_JOBS="${SPLIT_JOBS}"} ${EXTRA_ENV:-} \
     --entrypoint /bin/bash "${IMAGE}" -c "${UNPACK}" nersc_pool "$@"
 }
@@ -83,7 +90,15 @@ case "${MODE}" in
     echo "[nersc_pool.sbatch] $(hostname) $(date); ${IMAGE}; finish ${POOL_BASE}: ${NT} tasks, seeds ${SEEDS[0]} .. ${SEEDS[NT-1]}, ${NEV} events each, ${CARD}"
     run finish /pool "${CARD}" "${NEV}" "${SEEDS[@]}" || rc=$?
     [ "${rc}" != 0 ] || echo "[nersc_pool.sbatch] the pool: ${POOL_BASE}/pool";;
-  *) echo "[nersc_pool.sbatch] MODE=${MODE}: task or finish"; exit 2;;
+  copy)
+    DEST="${EOS_DEST:?EOS_DEST, the xrootd URL of a directory on EOS, e.g. root://eoshome-<u>.cern.ch//eos/user/<u>/<user>/<dir>}"; JOBID="${SLURM_JOB_ID:-$$}"
+    if [ -n "${EOS_TOKEN_FILE:-}" ]; then [ -s "${EOS_TOKEN_FILE}" ] || { echo "[nersc_pool.sbatch] EOS_TOKEN_FILE=${EOS_TOKEN_FILE}: missing or empty"; exit 2; }
+      OPTS+=(-v "$(cd "$(dirname "${EOS_TOKEN_FILE}")" && pwd)/$(basename "${EOS_TOKEN_FILE}"):/tmp/eos_token:ro" -e EOS_TOKEN_FILE=/tmp/eos_token)
+    else cc="${KRB5CCNAME:-}"; cc="${cc#FILE:}"; [ -n "${cc}" ] && [ -f "${cc}" ] || { echo "[nersc_pool.sbatch] copy needs EOS_TOKEN_FILE (an EOS token) or KRB5CCNAME (a Kerberos ticket cache file)"; exit 2; }
+      OPTS+=(-v "${cc}:/tmp/krb5cc_copy:ro" -e KRB5CCNAME=FILE:/tmp/krb5cc_copy); fi
+    echo "[nersc_pool.sbatch] $(hostname) $(date); ${IMAGE}; copy ${POOL_BASE}/pool -> ${DEST}"
+    run copy /pool "$(basename "${POOL_BASE}")" "${DEST}" || rc=$?;;
+  *) echo "[nersc_pool.sbatch] MODE=${MODE}: task, finish or copy"; exit 2;;
 esac
 echo "[nersc_pool.sbatch] container rc=${rc} at $(date)"
 exit ${rc}
