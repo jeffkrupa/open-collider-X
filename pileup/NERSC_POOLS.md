@@ -42,10 +42,12 @@ containers/run3/build.sh HEAD                        # podman-hpc: tags multidet
 
 ```
 export IMAGE=multidet-run3:$(git rev-parse --short=7 HEAD) CARD=minbias_inelastic_13p6TeV \
-       POOL_BASE=$PSCRATCH/multidet-pool/minbias_$(date +%Y%m%d) NTASKS=10
+       POOL_BASE=$PSCRATCH/multidet-pool/minbias_pool_v1 NTASKS=10
 sbatch -A <account> --array=0-$((NTASKS-1)) pileup/nersc_pool.sbatch
 ```
 
+- **Exports.** Keep them the same for every command below: the finishing step and the copy find the pool through
+  `POOL_BASE`, and the copy names the tar after its last part (`minbias_pool_v1.tar`).
 - **A larger pool.** Change `NTASKS` and nothing else: `NTASKS=20` gives 20,000 events.
 - **Per task.** 1,000 events, pool seed 200001 + *i*. Seeds 200001 and up are reserved for pools: no signal seed may be
   one of them (`pileup/build_pool.sh` header).
