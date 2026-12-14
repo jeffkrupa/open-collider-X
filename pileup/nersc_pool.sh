@@ -171,9 +171,9 @@ if [ "${pfrc}" = 0 ]; then say "pileup preflight (scripts/common.sh check_pileup
 else say "pileup preflight (scripts/common.sh check_pileup) on ${NEW}: REFUSED: ${pf//$'\n'/; }"; problems+=("check_pileup refuses the pool"); fi
 # 7. totals
 ab="$(awk '$1 == "atlas" {s += $3} END {printf "%.0f", s}' "${NEW}/pool_manifest.txt")"; cb="$(awk '$1 == "cms" {s += $3} END {printf "%.0f", s}' "${NEW}/pool_manifest.txt")"
-gb() { awk -v b="$1" 'BEGIN {printf "%.2f", b / 1e9}'; }
+gb() { awk -v b="$1" 'BEGIN {printf "%.2f GB (%.0f bytes)", b / 1e9, b}'; }
 db="$(du -sb "${NEW}" | cut -f1)"
-TOT="atlas ${ae} events in ${af} files, $(gb "${ab}") GB; cms ${ce} events in ${cf} files (at most ${cm} events each), $(gb "${cb}") GB; pool files $(gb $(( ab + cb ))) GB, whole directory $(gb "${db}") GB (GB = 1e9 bytes)"
+TOT="atlas ${ae} events in ${af} files, $(gb "${ab}"); cms ${ce} events in ${cf} files (at most ${cm} events each), $(gb "${cb}"); pool files $(gb $(( ab + cb ))), whole directory $(gb "${db}"); GB = 1e9 bytes"
 say "TOTAL ${TOT}"
 if [ ${#problems[@]} -gt 0 ]; then for p in "${problems[@]}"; do say "FAILED ${p}"; done; exit 1; fi
 { echo "# pileup pool made by pileup/nersc_pool.sbatch; finished $(date -u +%FT%TZ) on $(hostname)"

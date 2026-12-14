@@ -17,9 +17,9 @@
 #            CMS in files of 3 events, ZSTD; ATLAS files hard-linked; pool_manifest.txt; nersc_pool_summary.txt), check/
 #            (the finishing step's identity lists), scratch/ (task directories, removed at the end of each task)
 # NEVENTS    events per task (default 1000; build_pool.sh takes at most 10000). Sized for the time limit below: at
-#            NERSC a task of 1000 events should take 1.1 to 1.7 h [projected, not measured at NERSC: test P1 on lxplus9110,
+#            NERSC a task of 1000 events should take 1.2 to 1.7 h [projected, not measured at NERSC: test P1 on lxplus9110,
 #            ATLAS simulation 3.11 s wall per event with 4 threads and 3 min per job outside the loop (CMS, 0.52 s per
-#            event, runs alongside and ends first), times 1.3 for Perlmutter (ATLAS simulation of 200 ttbar events 64.6 min
+#            event, runs alongside and ends first): 0.9 h on lxplus9110, times 1.3 for Perlmutter (ATLAS simulation of 200 ttbar events 64.6 min
 #            at NERSC on 2026-11-29 against 49.6 min on lxplus9110), plus up to 30 min of start-up with a cold CVMFS cache].
 #            --time=06:00:00 leaves a factor of 3.5 or more; the shared QOS allows 48 h (NERSC job policy page, read
 #            2026-12-14). A larger pool is more tasks (the array, NTASKS), not more events per task.
