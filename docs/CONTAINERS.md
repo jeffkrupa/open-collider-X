@@ -340,3 +340,8 @@ of which every pileup change touches) makes `prebuilt` and `final` again; any ot
 anything from CVMFS again (unless `config/versions.env` pins another rootfs: then every stage). A change of the lists makes the layers again from the first changed one up, then `prebuilt`
 and `final`. The layers and `prebuilt` write disjoint paths (`/cvmfs`; `/opt/multidet`), so the order does not change
 what the image holds (`build.sh` header, "Order").
+
+A path on CVMFS that no ordinary user can read (no read bit for others, owner not the build user: the eight editor swap
+files of mode 0600 in two ATLAS GroupData directories that stopped the first build at `atlas-3-data` on 2026-12-14) is left
+out of its layer and listed, with mode, owner (as the rootless build container sees it: 65534) and type, in the build log
+and in `/opt/multidet/cvmfs_skipped/<layer>.txt` in the image (empty when none). Any other error of `tar` stops the layer.

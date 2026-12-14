@@ -650,8 +650,11 @@ class LayerScript(unittest.TestCase):
             script = subprocess.run(["bash", BUILD_SH, "--print-layer-script"], capture_output=True, text=True, check=True).stdout
             self.assertIn("set -euo pipefail", script)
             r = subprocess.run(["bash", "-s", "L"], input=script, capture_output=True, text=True,
-                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=dst, LAYER_TMP=f"{T}/tmp"))
+                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=dst, LAYER_TMP=f"{T}/tmp", LAYER_SKIPPED=f"{T}/skipped"))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(rd(f"{T}/skipped/L.txt"), "")                                  # nothing left out: the file is there, empty
+            self.assertIn("layer L: 0 path(s) left out", r.stdout)
+            self.assertEqual(sorted(os.listdir(f"{T}/tmp")), ["excl.txt", "repos.txt", "sib.txt", "whole.txt"])   # tar's messages are not left in the image
             got = set()
             for root, ds, fs in os.walk(dst):
                 for n in ds + fs: got.add(os.path.relpath(os.path.join(root, n), dst))
@@ -661,10 +664,73 @@ class LayerScript(unittest.TestCase):
             # (review B1) a repository of this layer that is not visible: exit 4 before anything is copied, not tar's exit 2 after the rest
             wr(f"{lists}/N.list", "/cvmfs/r/keep/a\n/cvmfs/notmounted.test/x\n")
             r = subprocess.run(["bash", "-s", "N"], input=script, capture_output=True, text=True,
-                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=f"{T}/dst2", LAYER_TMP=f"{T}/tmp"))
+                               env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=f"{T}/dst2", LAYER_TMP=f"{T}/tmp", LAYER_SKIPPED=f"{T}/skipped"))
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
             self.assertIn("repository notmounted.test is not visible", r.stdout)
             self.assertEqual(os.listdir(f"{T}/dst2"), [])
+
+    @staticmethod
+    def unreadable_by_others(paths, want_dir):
+        """The first host path of these that this user cannot read, that is not this user's and has no read bit for others."""
+        for p in paths:
+            try: st = os.stat(p)
+            except OSError: continue
+            if os.path.isdir(p) == want_dir and st.st_uid != os.geteuid() and not st.st_mode & 0o004 and not os.access(p, os.R_OK):
+                return p, st
+        return None, None
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_paths_no_user_can_read(self):
+        """(build of 2026-12-14, layer atlas-3-data: eight editor swap files of mode 0600 on /cvmfs stopped tar with exit code 2)
+        A path tar cannot read is left out only when no ordinary user can read it (no read bit for others, owner not the user
+        who runs the script): it is named in the log and in <layer>.txt with mode, owner and type, and the layer goes on. A file
+        or directory of the user's own that tar cannot read, a path that is not there, stop the layer."""
+        f, fst = self.unreadable_by_others(("/etc/shadow", "/etc/gshadow", "/etc/sudoers"), False)
+        d, dirst = self.unreadable_by_others(("/root",), True)
+        if not f or not d:
+            self.skipTest("this host has no file and no directory of another owner that others cannot read (/etc/shadow, /root)")
+        script = subprocess.run(["bash", BUILD_SH, "--print-layer-script"], capture_output=True, text=True, check=True).stdout
+        with tempfile.TemporaryDirectory() as T:
+            src, lists = f"{T}/src", f"{T}/lists"
+            for p in ("r/keep/a", "r/whole/sub/f", "r/sib/f1"):
+                os.makedirs(os.path.dirname(f"{src}/{p}"), exist_ok=True); wr(f"{src}/{p}", p)
+            os.symlink("/", f"{src}/host"); os.makedirs(lists); os.makedirs(f"{T}/tmp")   # /cvmfs/host/<p> is the host's /<p>
+            wr(f"{lists}/excludes.txt", "")
+            def layer(name, listed=(), whole=(), sib=()):
+                wr(f"{lists}/{name}.list", "".join(f"/cvmfs/{p}\n" for p in listed))
+                wr(f"{lists}/dirs_whole.txt", "# layer\tdir\n" + "".join(f"{name}\t/cvmfs/{p}\tr\n" for p in whole))
+                wr(f"{lists}/dirs_siblings.txt", "# layer\tdir\n" + "".join(f"{name}\t/cvmfs/{p}\tr\n" for p in sib))
+                out = f"{T}/dst-{name}"
+                r = subprocess.run(["bash", "-s", name], input=script, capture_output=True, text=True,
+                                   env=dict(os.environ, LAYER_LISTS=lists, LAYER_SRC=src, LAYER_DST=out, LAYER_TMP=f"{T}/tmp", LAYER_SKIPPED=f"{T}/skipped"))
+                got = set()
+                for root, ds, fs in os.walk(out):
+                    for n in ds + fs: got.add(os.path.relpath(os.path.join(root, n), out))
+                return r, got
+            # another owner's file (explicit list) and directory (taken whole) that others cannot read: left out, named, recorded
+            hf, hd = "host" + f, "host" + d
+            r, got = layer("A", listed=("r/keep/a", hf), whole=("r/whole", hd), sib=("r/sib",))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(got, {"r", "r/keep", "r/keep/a", "r/whole", "r/whole/sub", "r/whole/sub/f", "r/sib", "r/sib/f1"})   # not even an empty directory
+            self.assertEqual(rd(f"{T}/skipped/A.txt"),
+                             f"{fst.st_mode & 0o7777:04o}\t{fst.st_uid}:{fst.st_gid}\t{'regular empty file' if fst.st_size == 0 else 'regular file'}\t/cvmfs/{hf}\n"
+                             f"{dirst.st_mode & 0o7777:04o}\t{dirst.st_uid}:{dirst.st_gid}\tdirectory\t/cvmfs/{hd}\n")
+            self.assertIn(f"layer A: left out, no ordinary user can read it: /cvmfs/{hf} (", r.stdout)
+            self.assertIn(f"layer A: left out, no ordinary user can read it: /cvmfs/{hd} (directory, mode {dirst.st_mode & 0o7777:04o}, owner {dirst.st_uid}:{dirst.st_gid})", r.stdout)
+            self.assertIn("layer A: 2 path(s) left out", r.stdout)
+            self.assertIn(f"tar: {hf}: Cannot open: Permission denied", r.stderr)        # tar's own words stay in the log
+            # the user's own file and directory that tar cannot read (mode 0000): the layer stops; so does a path that is not there
+            wr(f"{src}/r/keep/mine", "x"); os.makedirs(f"{src}/r/mydir/in"); os.chmod(f"{src}/r/keep/mine", 0); os.chmod(f"{src}/r/mydir", 0)
+            try:
+                for name, kw, msg in (("B", dict(listed=("r/keep/a", hf, "r/keep/mine")), "tar cannot read /cvmfs/r/keep/mine, which others can read or the user of the build owns"),
+                                      ("C", dict(listed=("r/keep/a",), whole=("r/mydir",)), "tar cannot read /cvmfs/r/mydir, which others can read or the user of the build owns"),
+                                      ("D", dict(listed=("r/keep/a", hf, "r/keep/missing")), "tar error that is not an unreadable path: tar: r/keep/missing: Cannot stat: No such file or directory")):
+                    r, got = layer(name, **kw)
+                    self.assertEqual(r.returncode, 2, (name, r.stdout, r.stderr))
+                    self.assertIn(msg, r.stdout, name)
+                    self.assertIn(f"layer {name}: stopped: tar failed (exit code 2) on more than paths that no ordinary user can read", r.stdout)
+            finally:
+                os.chmod(f"{src}/r/keep/mine", 0o644); os.chmod(f"{src}/r/mydir", 0o755)
 
 
 FAKE_PODMAN = r"""#!/bin/bash

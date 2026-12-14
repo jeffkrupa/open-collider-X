@@ -40,8 +40,9 @@
 # (gen_hepmc and the CMSSW work area, built from files of the repository) lies on top of them, so that a change of those files
 # (scripts/common.sh is one) makes prebuilt and final again and copies nothing from CVMFS again. Neither depends on the
 # other: prebuilt writes only /opt/multidet/gen and /opt/multidet/cmswork (and its own /src, a bind) and reads the host's
-# /cvmfs, bound over the image's /cvmfs; a layer writes only /cvmfs and /tmp/{repos,excl,whole,sib}.txt and reads nothing of
-# /opt/multidet. So the image holds the same files in either order (toy builds, fix-flip-2 item 8).
+# /cvmfs, bound over the image's /cvmfs; a layer writes only /cvmfs, /opt/multidet/cvmfs_skipped/<layer>.txt and
+# /tmp/{repos,excl,whole,sib}.txt and reads nothing else of /opt/multidet. So the image holds the same files in either order
+# (toy builds, fix-flip-2 item 8).
 # Which commands are podman only: `podman import`, `podman commit --format docker --change`, `podman save --format docker-archive`
 # and the `podman run` of the build stages are used INSIDE this build only (lxplus has only the podman shim, `docker` there is
 # podman). Nothing a user of the image types is podman only: `docker run --rm --network none -v <out>:/out -v <scratch>:/scratch
@@ -61,6 +62,9 @@
 # Reads from CVMFS only what the confirmed lists name: explicit paths (tar -T), the directories of dirs_whole.txt recursively,
 # and the direct children of the directories of dirs_siblings.txt. That happens in the `layers` stage; `prebuilt` reads the
 # compilers and releases from the host's /cvmfs and copies nothing. Do not run it before the user has confirmed the copy scope.
+# A path there that no ordinary user can read (no read bit for others, owner not the build user: editor swap files of mode 0600)
+# is left out and named, with mode and owner, in the log and in /opt/multidet/cvmfs_skipped/<layer>.txt of the image (empty
+# when none); any other error of tar stops the layer.
 #
 # Tests only (tests/test_selfcontained.py, toy builds): BUILD_TEST_ROOTFS=<dir> stands for the pinned rootfs and
 # BUILD_TEST_CVMFS=<dir> for the host's /cvmfs. The images are then named ocxtest-* instead of multidet-*, so that a toy
@@ -159,9 +163,11 @@ fi
 layer_script() { cat <<'EOS'
 #!/bin/bash
 # runs in the container: copy one layer from the host's /cvmfs (bound at /cvmfs-src, read-only) to /cvmfs
-# (LAYER_LISTS, LAYER_SRC, LAYER_DST, LAYER_TMP replace /lists, /cvmfs-src, /cvmfs, /tmp: for the test of this script)
+# (LAYER_LISTS, LAYER_SRC, LAYER_DST, LAYER_TMP, LAYER_SKIPPED replace /lists, /cvmfs-src, /cvmfs, /tmp,
+# /opt/multidet/cvmfs_skipped: for the test of this script)
 set -euo pipefail
 L="$1"; LISTS="${LAYER_LISTS:-/lists}"; SRC="${LAYER_SRC:-/cvmfs-src}"; DST="${LAYER_DST:-/cvmfs}"; TMP="${LAYER_TMP:-/tmp}"
+SKIP="${LAYER_SKIPPED:-/opt/multidet/cvmfs_skipped}"
 mkdir -p "$DST"
 # every repository this layer reads must be visible before anything is copied: one that is not (autofs did not mount it, or the
 # bind has no rslave) would fail the pass only at its end, after everything else of the layer was copied
@@ -176,7 +182,39 @@ EX=(); if grep -q '^/cvmfs/' "$LISTS/excludes.txt" 2>/dev/null; then
   grep '^/cvmfs/' "$LISTS/excludes.txt" | sed 's|^/cvmfs/||; s|/*$||' | awk '{print; print $0 "/*"}' > "$TMP/excl.txt"
   EX=(--anchored --exclude-from="$TMP/excl.txt")
 fi
-put() { tar -C "$SRC" "${EX[@]}" "$@" -cf - -T - | tar -C "$DST" -xpf - --no-same-owner; }   # names on stdin
+# A path that tar cannot read is left out ONLY if no ordinary user can read it either: no read bit for others, and an owner
+# that is not the user who runs this (root in the build container, where the files of /cvmfs show the owner 65534). Such
+# paths (editor swap files of mode 0600 on /cvmfs) were never read by a job. Each goes with its mode, owner and type to
+# $SKIP/<layer>.txt, which is in the image (empty when there is none), and to the log. Any other message of tar stops the layer.
+mkdir -p "$SKIP"; : > "$SKIP/${L}.txt"; ME="$(id -u)"
+unreadable_only() {   # every message of tar in $TMP/tar.err is such a path: record each; otherwise name the others and return 1
+  local m n s mode uid gid typ bad=0
+  while IFS= read -r m; do
+    case "$m" in
+      "tar: Exiting with failure status due to previous errors") continue;;
+      "tar: "*": Cannot open: Permission denied"|"tar: "*": Cannot savedir: Permission denied") n="${m#tar: }"; n="${n%: Cannot *}";;
+      *) echo "layer ${L}: tar error that is not an unreadable path: $m"; bad=1; continue;;
+    esac
+    if s="$(LC_ALL=C stat -c '%a %u %g %F' -- "$SRC/$n")" && read -r mode uid gid typ <<< "$s" && [ $(( 8#$mode & 4 )) = 0 ] && [ "$uid" != "$ME" ]; then
+      printf '%04o\t%s:%s\t%s\t/cvmfs/%s\n' "$(( 8#$mode ))" "$uid" "$gid" "$typ" "$n" >> "$SKIP/${L}.txt" || bad=1
+      echo "layer ${L}: left out, no ordinary user can read it: /cvmfs/$n ($typ, mode $(printf %04o "$(( 8#$mode ))"), owner $uid:$gid)"
+    else
+      echo "layer ${L}: tar cannot read /cvmfs/$n, which others can read or the user of the build owns (stat: ${s:-failed}): not left out"; bad=1
+    fi
+  done < "$TMP/tar.err"
+  return "$bad"
+}
+put() {   # names on stdin; tar's exit code 2 is taken only when unreadable_only accepts every message (LC_ALL=C: its words)
+  local s
+  set +e; LC_ALL=C tar -C "$SRC" "${EX[@]}" "$@" -cf - -T - 2> "$TMP/tar.err" | tar -C "$DST" -xpf - --no-same-owner; s="${PIPESTATUS[*]}"; set -e
+  [ ! -s "$TMP/tar.err" ] || cat "$TMP/tar.err" >&2
+  case "$s" in
+    "0 0") ;;
+    "2 0") unreadable_only || { echo "layer ${L}: stopped: tar failed (exit code 2) on more than paths that no ordinary user can read"; exit 2; };;
+    *) echo "layer ${L}: stopped: tar failed (exit codes ${s})"; exit 1;;
+  esac
+  rm -f "$TMP/tar.err"
+}
 # 1. the explicit list: files, symlinks (as links) and directories (without content)
 if [ -s "$LISTS/${L}.list" ]; then sed 's|^/cvmfs/||' "$LISTS/${L}.list" | put --no-recursion; fi
 # 2. directories taken whole (recursive)
@@ -188,6 +226,7 @@ if [ -s "$TMP/sib.txt" ]; then
   while IFS= read -r d; do echo "$d"; ( cd "$SRC" && find "$d" -maxdepth 1 ! -type d ); done < "$TMP/sib.txt" | put --no-recursion
 fi
 echo "layer ${L} done: $(du -sb "$DST" 2>/dev/null | cut -f1) bytes under $DST"
+echo "layer ${L}: $(wc -l < "$SKIP/${L}.txt") path(s) left out that no ordinary user can read (listed in $SKIP/${L}.txt)"
 EOS
 }
 repos_script() { cat <<'EOS'
