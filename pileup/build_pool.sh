@@ -57,6 +57,12 @@ STEPS="gen"
 for d in ${DETS}; do case "${d}" in atlas|cms) STEPS="${STEPS} ${d}";; *) echo "[pool] unknown detector '${d}' (atlas, cms)"; exit 1;; esac; done
 [ "${STEPS}" != gen ] || { echo "[pool] no detector given"; exit 1; }
 mkdirp "${OUT}"; OUT="$(cd "${OUT}" && pwd)"
+# The chains bind into their containers only their own subdirectory, /tmp and TMPDIR (scripts/common.sh apptainer_binds), and
+# the ATLAS chain reads <outdir>/gen/ through a link: with <outdir> anywhere else (e.g. $PSCRATCH, or a directory bound
+# into the job image) Gen_tf found no events.hepmc. The whole job directory is therefore bound into every container of
+# this job (APPTAINER_BIND, which apptainer and the cmssw-el9 wrapper honour; tested 2026-12-14 in the Run 3 job image).
+# No container, no effect (MULTIDET_NATIVE=1).
+export APPTAINER_BIND="${APPTAINER_BIND:+${APPTAINER_BIND},}${OUT}"
 echo "[pool] card=${CARD} seed=${SEED} nevents=${NEV} detectors='${DETS}' events ${FIRST}..$(( FIRST + NEV - 1 )) (CMS luminosity block ${SEED}) -> ${OUT}"
 
 export ATLAS_STOP_AFTER=sim ATLAS_FIRST_EVENT="${FIRST}"
