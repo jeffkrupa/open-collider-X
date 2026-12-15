@@ -12,7 +12,7 @@
 #     sbatch -A <account> pileup/nersc_pool.sbatch                                  # the finished pool as one tar file to EOS
 #
 # IMAGE      the image (its repository is the one that runs: CARD must be config/pythia/<CARD>.cmnd of that commit)
-# CARD       the pool card, e.g. minbias_inelastic_13p6TeV
+# CARD       the pool card: minbias_inelastic_cp5_13p6TeV (CP5, the pool card); minbias_inelastic_13p6TeV (Monash) is the alternative
 # POOL_BASE  where everything goes: jobs/seed<SEED>/ (one pool job each, build_pool.sh's layout), pool/ (the finished pool:
 #            CMS in files of 3 events, ZSTD; ATLAS files hard-linked; pool_manifest.txt; nersc_pool_summary.txt), check/
 #            (the finishing step's identity lists), scratch/ (task directories, removed at the end of each task)

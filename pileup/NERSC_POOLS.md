@@ -24,8 +24,17 @@ finishing step, and the copy to EOS with a Kerberos ticket (results:
 ## 0. The card
 
 The image runs only cards that are in its repository (`config/pythia/<card>.cmnd` at the commit it was built from).
-`minbias_inelastic_13p6TeV` is there. A different pool card (for example the proposed CP5 card) has to be committed to
-`config/pythia/` first, and the image built at that commit.
+The pool card is **`minbias_inelastic_cp5_13p6TeV`** (inelastic minimum bias with CMS's CP5 tune), decided on
+2026-12-15. The Monash-tune card `minbias_inelastic_13p6TeV` is also in `config/pythia/` and is the alternative: use it
+by setting `CARD=minbias_inelastic_13p6TeV` in section 2.
+
+- **Physics of the card.** CP5 is CMS's Run 3 setting: pythia8CommonSettings + CP5 from CMSSW_14_0_21, PDF NNPDF3.1 NNLO
+  through LHAPDF (`NNPDF31_nnlo_as_0118`).
+- **ATLAS.** ATLAS's own MC23 pileup uses its A3 tune, so the ATLAS pileup made from this pool uses CMS's tune. This is a
+  known difference, accepted on 2026-12-15.
+- **Mu profiles.** They do not depend on the card; they are applied at mixing: ATLAS preset `Campaigns.MC23e`, mean mu
+  54.07 (`atlas/run_atlas.sh` lines 67-75); CMS scenario `2024_25ns_RunIII2024Summer24_PoissonOOTPU`
+  (`cms/run_cms.sh` line 103).
 
 ## 1. The image (Perlmutter login node, once per commit)
 
@@ -41,7 +50,7 @@ containers/run3/build.sh HEAD                        # podman-hpc: tags multidet
 ## 2. Submit: 10,000 events per detector
 
 ```
-export IMAGE=multidet-run3:$(git rev-parse --short=7 HEAD) CARD=minbias_inelastic_13p6TeV \
+export IMAGE=multidet-run3:$(git rev-parse --short=7 HEAD) CARD=minbias_inelastic_cp5_13p6TeV \
        POOL_BASE=$PSCRATCH/multidet-pool/minbias_pool_v1 NTASKS=10
 sbatch -A <account> --array=0-$((NTASKS-1)) pileup/nersc_pool.sbatch
 ```

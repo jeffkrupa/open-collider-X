@@ -1,0 +1,42 @@
+! Pythia8 card: inelastic minimum bias, CMS settings (tune CP5), 13.6 TeV. Process only; seed and N are CLI args.
+Beams:idA = 2212
+Beams:idB = 2212
+Beams:eCM = 13600.
+SoftQCD:inelastic = on
+! --- pythia8CommonSettings, CMSSW_14_0_21 Configuration/Generator/python/Pythia8CommonSettings_cfi.py
+Tune:preferLHAPDF = 2
+Main:timesAllowErrors = 10000
+Check:epTolErr = 0.01
+Beams:setProductionScalesFromLHEF = off
+SLHA:minMassSM = 1000.
+ParticleDecays:limitTau0 = on
+ParticleDecays:tau0Max = 10
+! CMS has `ParticleDecays:allowPhotonRadiation = on` (photon radiation in hadron decays to a lepton pair). Pythia 8.317 no longer
+! has that setting (init aborts on it); its documented replacement is the master switch below.
+HadronLevel:QED = on
+! --- pythia8CP5Settings, CMSSW_14_0_21 Configuration/Generator/python/MCTunesRun3ECM13p6TeV/PythiaCP5Settings_cfi.py
+Tune:pp = 14
+Tune:ee = 7
+MultipartonInteractions:ecmPow = 0.03344
+MultipartonInteractions:bProfile = 2
+MultipartonInteractions:pT0Ref = 1.41
+MultipartonInteractions:coreRadius = 0.7634
+MultipartonInteractions:coreFraction = 0.63
+ColourReconnection:range = 5.176
+SigmaTotal:zeroAXB = off
+SpaceShower:alphaSorder = 2
+SpaceShower:alphaSvalue = 0.118
+SigmaProcess:alphaSvalue = 0.118
+SigmaProcess:alphaSorder = 2
+MultipartonInteractions:alphaSvalue = 0.118
+MultipartonInteractions:alphaSorder = 2
+TimeShower:alphaSorder = 2
+TimeShower:alphaSvalue = 0.118
+SigmaTotal:mode = 0
+SigmaTotal:sigmaEl = 22.08
+SigmaTotal:sigmaTot = 101.037
+PDF:pSet = LHAPDF6:NNPDF31_nnlo_as_0118
+! --- CMSSW_14_0_21 runs Pythia 8.309; Pythia 8.316 changed this default from 1.0 to 0.8. Set back to what CMS ran with.
+StringFragmentation:stopMass = 1.0
+Next:numberShowEvent = 0
+Print:quiet = on
